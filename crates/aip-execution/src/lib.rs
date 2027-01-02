@@ -7,6 +7,7 @@ pub mod storage_identity;
 
 pub mod durable_admission;
 pub mod durable_lifecycle;
+pub mod job_backoff;
 /// PostgreSQL pool operation telemetry, independent of transport rendering.
 pub mod pg_pool_telemetry;
 /// Shared execution durable principal and error value contract.

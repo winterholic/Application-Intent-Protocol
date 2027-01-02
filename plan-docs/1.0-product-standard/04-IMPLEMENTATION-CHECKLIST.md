@@ -259,7 +259,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | --- | --- | --- | --- | --- | --- |
 | OPS-01 | P0 | 배포 및 preflight | 환경·기능·adapter·지원 표·실행 구성 일치 | clean deploy 및 거부 조건 | BASELINE_REVIEW |
 | OPS-02 | P1 | migration 데이터 안전 | 범위 축소·기존 행 검사, backfill·대형 변경·복원 정책 | 실DB interruption/rollback/데이터 대조 | IN_PROGRESS |
-| OPS-03 | P1 | 운영 관측 | 건강·ready·trace·audit·queue·budget·로그와 비밀 경계 | 실제 장애 진단 및 복구 | BASELINE_REVIEW |
+| OPS-03 | P1 | 운영 관측 | 건강·ready·trace·audit·queue·budget·로그와 비밀 경계 | 실제 장애 진단 및 복구 | IN_PROGRESS |
 | OPS-04 | P0 | 패키징·업그레이드 | 지원 target의 source/CLI/SDK archive·checksum·provenance/설치 | 비게시 artifact, clean install/upgrade/rollback | IN_PROGRESS |
 | OPS-05 | P1 | 운영 환경 재현 | 독립 Linux 배포·TLS·지원 macOS sandbox 및 최신 MySQL 실험 범위 검증 | 외부 환경 및 fixed SHA 실행 | BASELINE_REVIEW |
 | OPS-06 | P2 | 추가 DB·플랫폼 | MySQL 확대/Windows 등 요구에 따른 지원 결정 | 별도 호환·격리 검증 | BASELINE_REVIEW |
@@ -442,6 +442,8 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 - [현지 소유자 effect/workflow `when` 구현](ACTIVE-PACKAGES.md): 현지 감독이 effect guard PostgreSQL HTTP2/2와 workflow38 및 native 분기3/3, 기존 fixture 통과를 기록했다. BIZ-01은 IN_PROGRESS, FLOW-01 추가 부분 증거. 조건·분기의 전체 일반 도메인/재시작/실패, 실제 MySQL 및 RC 미완료.
 
 - [관리형 잠금 기반 입장 제한 실제 검증](evidence/PRODUCT-lock-based-admission-isolation-candidate-2027-01-02.md): 기존 제한 초과 및 storage 오류 실제 재현 후 요청 경쟁에서도 정해진 file/job/message/object/rate 한도·재생 의미를 보존. SEC-03 IN_PROGRESS, ARCH-03·FILE/JOB 추가 부분 증거. 실제 trigger RR/전체 provider/Worker/MySQL/RC는 별도이다.
+
+- [승인된 작업 재시도 설정](evidence/PRODUCT-job-config-backoff-candidate-2027-01-02.md), [운영자 명시적 외부 효과 일괄 상태 조회](evidence/PRODUCT-JOB-02-D8A-operator-bulk-lookup-candidate-2027-01-02.md): 기존 default/UNKNOWN/권한 유지, 실제 PostgreSQL·설정·운영자 CLI 및 MySQL 컴파일의 부분 증거. JOB-02 및 OPS-03은 IN_PROGRESS, 실제 Worker/외부 provider/live MySQL/RC 남음.
 
 ## 증거 장부 양식
 

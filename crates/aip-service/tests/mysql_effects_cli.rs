@@ -42,15 +42,17 @@ async fn effects(config: &std::path::Path, command: Effects) -> Result<Value, Va
 }
 
 /// A provider status endpoint: answers `GET /status` with whatever `reply` holds.
-async fn status_provider(reply: std::sync::Arc<std::sync::Mutex<(u16, Value)>>) -> u16 {
+async fn status_provider(reply: std::sync::Arc<std::sync::Mutex<(u16, Value)>>, observed: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
             let reply = reply.clone();
+            let observed = observed.clone();
             tokio::spawn(async move {
                 let mut buffer = [0_u8; 2048];
                 let _ = stream.read(&mut buffer).await;
+                observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let (status, body) = reply.lock().unwrap().clone();
                 let body = body.to_string();
                 let _ = stream
@@ -130,7 +132,8 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
     std::fs::write(directory.join("mapping.json"), json!({"schema":SOURCE,"tables":{}}).to_string()).unwrap();
     std::fs::write(directory.join("jwks.json"), json!({"keys":[]}).to_string()).unwrap();
     let reply = std::sync::Arc::new(std::sync::Mutex::new((404_u16, json!({}))));
-    let port = status_provider(reply.clone()).await;
+    let observed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let port = status_provider(reply.clone(), observed.clone()).await;
     let config = directory.join("service.json");
     std::fs::write(
         &config,
@@ -163,7 +166,25 @@ async fn an_operator_settles_an_unknown_effect_on_mysql_and_the_redrive_replays_
         || cell(format!("SELECT COUNT(*) FROM `{META}`.`aip_effects` WHERE run_id='{id}' AND state IN ('UNKNOWN','PENDING') AND result IS NULL"));
 
     // A. The unresolved effects of the failed run are listed, payload-free.
-    let listed = effects(&config, Effects::List { run: Some(id.clone()), limit: 50 }).await.unwrap();
+    let ledger_name_before: Option<i64> = db
+        .exec_first("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME='aip_effect_settlements'", (META,))
+        .await
+        .unwrap();
+    let observed_bulk = effects(&config, Effects::List { run: Some(id.clone()), limit: 50, lookup: true }).await.unwrap();
+    let ledger_name_after: Option<i64> = db
+        .exec_first("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME='aip_effect_settlements'", (META,))
+        .await
+        .unwrap();
+    assert_eq!(ledger_name_after, ledger_name_before, "lookup never creates the ledger");
+    assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 0, "opaque keys never guess an endpoint");
+    assert_eq!(unresolved().await.as_deref(), Some("2"));
+    let mut stripped = observed_bulk.clone();
+    for row in stripped["effects"].as_array_mut().unwrap() {
+        assert_eq!(row.as_object_mut().unwrap().remove("lookup").unwrap(), json!({"status":"inconclusive","code":"LOOKUP_UNAVAILABLE"}));
+    }
+    let listed = effects(&config, Effects::List { run: Some(id.clone()), limit: 50, lookup: false }).await.unwrap();
+    assert_eq!(stripped, listed);
+    assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert_eq!(listed["effects"].as_array().unwrap().len(), 2, "{listed}");
     assert!(listed["effects"].as_array().unwrap().iter().all(|e| e["settleable"] == true && e["state"] == "UNKNOWN"), "{listed}");
     assert!(listed["effects"].as_array().unwrap().iter().any(|e| e["effectKey"] == key.as_str()), "{listed}");

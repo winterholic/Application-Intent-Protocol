@@ -12,7 +12,7 @@
 //!   heartbeat, finish, retry or fail of its attempt matches no row.
 use crate::mysql_durable_codec::{after, int, text};
 use aip_execution::durable_admission::{
-    JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, run_budget_ms, validate_claim,
+    JOB_MAX_ATTEMPTS as MAX_ATTEMPTS, JOB_MAX_TIMEOUT_MS as MAX_TIMEOUT_MS, prepare_job, prepare_job_output, validate_claim,
 };
 use aip_execution::durable_lifecycle::{
     JOB_STATES as STATES, RunReplay, matches_run_scope, redrive_budget, redrive_refusal, validate_job_lease, validate_job_status,
@@ -105,10 +105,19 @@ impl MysqlJobStore {
     }
 
     pub async fn enqueue<Q: Queryable>(&self, conn: &mut Q, new: NewRun) -> Result<Run, Error> {
+        self.enqueue_with_backoff(conn, new, Default::default()).await
+    }
+
+    pub async fn enqueue_with_backoff<Q: Queryable>(
+        &self,
+        conn: &mut Q,
+        new: NewRun,
+        policy: aip_execution::job_backoff::BackoffPolicy,
+    ) -> Result<Run, Error> {
         let prepared = prepare_job(&new)?;
         let input_text = prepared.text;
         let input_digest = prepared.digest;
-        let total_ms = run_budget_ms(new.timeout_ms, new.max_attempts, new.delay_ms);
+        let total_ms = aip_execution::durable_admission::run_budget_ms_with_backoff(new.timeout_ms, new.max_attempts, new.delay_ms, policy);
         let key_digest = job_key_digest(&new.owner, &new.operation, &new.contract, &new.deployment, &new.key);
         let table = self.table();
         let id = uuid::Uuid::new_v4().to_string();
@@ -436,6 +445,54 @@ impl MysqlJobStore {
         self.changed(conn, sql, params).await
     }
 
+    /// Opt-in timing shares the validated integer curve with PostgreSQL.
+    /// LIMIT prevents merging the single-row derived choice, so full jitter
+    /// is sampled once for the delay and deadline decision. Existing state,
+    /// lease and explicit retryLater fences are maintained.
+    pub async fn retry_after_with_backoff<Q: Queryable>(
+        &self,
+        conn: &mut Q,
+        lease: &Lease,
+        error: &str,
+        after_ms: Option<i64>,
+        policy: aip_execution::job_backoff::BackoffPolicy,
+    ) -> Result<bool, Error> {
+        if policy == aip_execution::job_backoff::BackoffPolicy::default() {
+            return self.retry_after(conn, lease, error, after_ms).await;
+        }
+        let timing = policy.retry_timing(lease.attempt, after_ms)?;
+        let next = "DATE_ADD(choice.now_at, INTERVAL choice.wait_ms * 1000 MICROSECOND)";
+        let extended = "DATE_ADD(run_deadline, INTERVAL choice.extension_ms * 1000 MICROSECOND)";
+        let exhausted = format!("(attempt>=max_attempts OR run_deadline<=choice.now_at OR {next}>={extended})");
+        // SET order matters: if exhausted, the original deadline is kept;
+        // otherwise increasing it cannot turn a false exhaustion into true.
+        let sql = format!(
+            "UPDATE {} JOIN (SELECT UTC_TIMESTAMP(6) AS now_at, CASE WHEN ? IS NOT NULL THEN ? WHEN ? THEN FLOOR(RAND()*(?+1)) ELSE ? END AS wait_ms, ? AS extension_ms LIMIT 1) choice ON TRUE \
+               SET next_run_at=CASE WHEN {exhausted} THEN next_run_at ELSE {next} END, \
+                   run_deadline=CASE WHEN {exhausted} THEN run_deadline ELSE {extended} END, \
+                   error=?, lease_owner=NULL, lease_until=NULL, \
+                   result_expires_at=CASE WHEN {exhausted} THEN {} ELSE NULL END, \
+                   state=CASE WHEN {exhausted} THEN 'FAILED' ELSE 'QUEUED' END \
+               WHERE {} AND attempt=?",
+            self.table(),
+            after("result_ttl_ms"),
+            self.live()
+        );
+        let explicit = timing.explicit_ms.map_or(MyValue::NULL, Into::into);
+        let mut params = vec![
+            explicit.clone(),
+            explicit,
+            timing.full_jitter.into(),
+            timing.cap_ms.into(),
+            timing.cap_ms.into(),
+            timing.explicit_extension_ms.into(),
+            error.into(),
+        ];
+        params.extend(Self::live_params(lease));
+        params.push(lease.attempt.into());
+        self.changed(conn, sql, params).await
+    }
+
     pub async fn fail<Q: Queryable>(&self, conn: &mut Q, lease: &Lease, code: &str) -> Result<bool, Error> {
         let sql = format!(
             "UPDATE {} SET state = 'FAILED', error = ?, lease_owner = NULL, lease_until = NULL, result_expires_at = {} WHERE {}",
@@ -685,6 +742,16 @@ impl MysqlJobStore {
     /// then call this method without releasing those locks. The caller must
     /// commit only Queued and explicitly roll back refusals/errors.
     pub async fn redrive_in_transaction(&self, tx: &mut mysql_async::Transaction<'_>, id: &str, deployment: &str) -> Result<Redrive, Error> {
+        self.redrive_in_transaction_with_backoff(tx, id, deployment, Default::default()).await
+    }
+
+    pub async fn redrive_in_transaction_with_backoff(
+        &self,
+        tx: &mut mysql_async::Transaction<'_>,
+        id: &str,
+        deployment: &str,
+        policy: aip_execution::job_backoff::BackoffPolicy,
+    ) -> Result<Redrive, Error> {
         let id = parse_id(id)?;
         let table = self.table();
         let row: Option<Row> = tx
@@ -712,7 +779,8 @@ impl MysqlJobStore {
         let invalid = || Error::Database("invalid persisted job retry policy".into());
         let timeout = int(row.as_ref(3)).ok_or_else(invalid)?;
         let attempts = attempt(row.as_ref(4))?;
-        let budget = redrive_budget(timeout, attempts)?;
+        redrive_budget(timeout, attempts)?;
+        let budget = aip_execution::durable_admission::run_budget_ms_with_backoff(timeout, attempts, 0, policy);
         tx.exec_drop(
             format!(
                 "UPDATE {table} SET state = 'QUEUED', attempt = 0, error = NULL, reject_code = NULL, reject_message = NULL, output = NULL, lease_owner = NULL, lease_until = NULL, \

@@ -212,6 +212,10 @@ fn policy(rt: &Runtime, operation: &str) -> crate::triggers::JobPolicy {
     rt.infrastructure.job_policies.get(operation).copied().unwrap_or_default()
 }
 
+fn backoff(rt: &Runtime, operation: &str) -> aip_execution::job_backoff::BackoffPolicy {
+    rt.infrastructure.job_backoffs.get(operation).copied().unwrap_or_default()
+}
+
 /// Infrastructure failures always retry. Extension failures retry only when the extension asked for it
 /// (`WIRE.RETRY_LATER`) or the operator opted the job into retrying uncaught errors. Contract, permission,
 /// cost and uncertain-effect errors never retry because another attempt would not change them.
@@ -654,7 +658,7 @@ async fn submit(
     }
     Store::new(s)
         .map_err(store_error)?
-        .enqueue(
+        .enqueue_with_backoff(
             db,
             NewRun {
                 owner,
@@ -678,6 +682,7 @@ async fn submit(
                 delay_ms: delay,
                 trace_id: Some(trace_id),
             },
+            backoff(rt, name),
         )
         .await
         .map_err(store_error)
@@ -2337,12 +2342,14 @@ async fn settle_attempt(
             },
             outcome => outcome,
         },
-        Err(code) if retryable(rt, &lease.operation, code) => store.retry_after_state(&tx, lease, code, retry_after_ms).await.map(|state| {
-            if state == Some("FAILED") {
-                job_state = "FAILED";
-            }
-            state.is_some()
-        }),
+        Err(code) if retryable(rt, &lease.operation, code) => {
+            store.retry_after_state_with_backoff(&tx, lease, code, retry_after_ms, backoff(rt, &lease.operation)).await.map(|state| {
+                if state == Some("FAILED") {
+                    job_state = "FAILED";
+                }
+                state.is_some()
+            })
+        }
         // The reason is stored only for the code it belongs to: a pending effect, a lost authorization or a changed deployment replaced the
         // outcome the extension reported, and then its text no longer describes why the run failed.
         Err(code) => match rejection {

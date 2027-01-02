@@ -22,20 +22,52 @@ const RESTRICTED_ENV: &str = "AIP_EFFECTS_CLI_TEST_RESTRICTED";
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/spike-v6-transport/tests/fixtures");
 
 struct Cleanup {
-    schema: String,
-    infra: String,
-    role: String,
+    schemas: Vec<(String, u32)>,
+    role: Option<(String, u32)>,
     config: std::path::PathBuf,
+    directory: std::path::PathBuf,
+}
+impl Cleanup {
+    async fn claim_absent(db: &tokio_postgres::Client, schema: &str, infra: &str, role: &str) {
+        for name in [schema, infra, role] {
+            assert!(name.starts_with("aip_") && name.len() <= 63 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+        }
+        for name in [schema, infra] {
+            assert!(db.query_one("SELECT to_regnamespace($1) IS NULL", &[&name]).await.unwrap().get::<_, bool>(0));
+        }
+        assert!(db.query_one("SELECT NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=$1)", &[&role]).await.unwrap().get::<_, bool>(0));
+    }
+    async fn record_schema(&mut self, db: &tokio_postgres::Client, name: &str) {
+        let oid: u32 = db
+            .query_one("SELECT oid FROM pg_namespace WHERE nspname=$1 AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)", &[&name])
+            .await
+            .unwrap()
+            .get(0);
+        self.schemas.push((name.into(), oid));
+    }
+    async fn role_oid(db: &tokio_postgres::Client, name: &str) -> u32 {
+        db.query_one("SELECT oid FROM pg_roles WHERE rolname=$1", &[&name]).await.unwrap().get(0)
+    }
 }
 impl Drop for Cleanup {
     fn drop(&mut self) {
         let psql = |sql: String| {
             let _ = std::process::Command::new("psql").args(["-X", "-q", "-d", DB, "-c", &sql]).output();
         };
-        psql(format!("DROP SCHEMA IF EXISTS {} CASCADE", self.schema));
-        psql(format!("DROP SCHEMA IF EXISTS {} CASCADE", self.infra));
-        psql(format!("DROP ROLE IF EXISTS {}", self.role));
+        for (name, oid) in self.schemas.iter().rev() {
+            // Require the exact objects successfully created by this fixture;
+            // a failed setup never grants cleanup ownership of pre-existing names.
+            psql(format!(
+                "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='{name}' AND oid={oid}::oid AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)) THEN EXECUTE 'DROP SCHEMA {name} CASCADE'; END IF; END $$"
+            ));
+        }
+        if let Some((name, oid)) = &self.role {
+            psql(format!(
+                "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='{name}' AND oid={oid}::oid) THEN EXECUTE 'DROP ROLE {name}'; END IF; END $$"
+            ));
+        }
         let _ = std::fs::remove_file(&self.config);
+        let _ = std::fs::remove_dir(&self.directory);
     }
 }
 
@@ -202,15 +234,31 @@ fn settle_args(run: &str, key: &str, outcome: Option<&str>, reason: Option<&str>
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_blind_resend() {
-    let schema = format!("aip_effects_cli_{}", std::process::id());
+    aip_test_support::validate_database_url(DB).expect("exclusive dedicated fixture database");
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let schema = format!("aip_effects_cli_{nonce}");
     let infra = aip_execution::infrastructure_schema(&schema).unwrap();
-    let role = format!("aip_effects_rt_{}", std::process::id());
-    let config_path = std::env::temp_dir().join(format!("{schema}.json"));
-    let _cleanup = Cleanup { schema: schema.clone(), infra: infra.clone(), role: role.clone(), config: config_path.clone() };
+    let role = format!("aip_effects_rt_{nonce}");
+    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    Cleanup::claim_absent(&db, &schema, &infra, &role).await;
+    let directory = std::env::temp_dir().join(format!("aip-effects-cli-{nonce}"));
+    let mut directory_builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        directory_builder.mode(0o700);
+    }
+    directory_builder.create(&directory).unwrap();
+    let config_path = directory.join("service.json");
+    let mut cleanup = Cleanup { schemas: vec![], role: None, config: config_path.clone(), directory };
     spike_v2_read::sqlgen::try_set_schema(&schema).unwrap();
     let facts = load_str(include_str!("../../../spikes/spike-v6-transport/tests/fixtures/job-breaker.aip"), Form::A).unwrap().execution;
     aip_migrate::init_with_wire(DB, &schema, &facts, "safe").await.unwrap();
-    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    cleanup.record_schema(&db, &schema).await;
+    // Create and record the isolated infrastructure schema explicitly, before
+    // service startup. No settlement ledger is installed by this fixture.
+    db.batch_execute(&format!("CREATE SCHEMA {infra}")).await.unwrap();
+    cleanup.record_schema(&db, &infra).await;
     db.batch_execute(&format!(
         "INSERT INTO {schema}.member(id) VALUES(1); INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','owner',1)"
     ))
@@ -225,7 +273,7 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         std::env::set_var(DB_ENV, DB);
     }
 
-    for lang in [WorkerLang::Node, WorkerLang::Python] {
+    for (iteration, lang) in [WorkerLang::Node, WorkerLang::Python].into_iter().enumerate() {
         let provider = Arc::new(Provider { post_mode: AtomicU8::new(0), lookup: Mutex::new((404, json!({}))), seen: Mutex::new(Vec::new()) });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -241,7 +289,8 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
             "workers":{"directory":format!("{FIXTURES}/job-retry"),"language":"node","integrations":[
                 integration("crm","/crm","POST",json!({"status_lookup":{"endpoint":"crm.status","key_param":"key","applied_statuses":[200],
                     "applied_json_pointer":"/state","applied_values":["captured"],"not_applied_statuses":[404]}})),
-                integration("crm.status","/status","GET",json!({"query_params":["key"]}))]}});
+                integration("crm.status","/status","GET",json!({"query_params":["key"]}))],
+                "outbound_webhooks":[{"name":"delivery","signing_secret_env":"AIP_EFFECTS_CLI_TEST_WEBHOOK_SECRET","allow_loopback":true}]}});
         std::fs::write(&config_path, config.to_string()).unwrap();
 
         // The operator role; a restricted role is configured through the same variable for the negative case below.
@@ -298,7 +347,18 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
             (Some("FAILED"), Some("WIRE.EFFECT_UNKNOWN")),
             "{lang:?}: {status}"
         );
-        let listed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 50 }).await.unwrap();
+        // The first explicit observation never installs the settlement ledger.
+        let ledger_name = format!("{infra}.aip_effect_settlements");
+        let ledger_before: bool = db.query_one("SELECT to_regclass($1) IS NOT NULL", &[&ledger_name]).await.unwrap().get(0);
+        if iteration == 0 {
+            assert!(!ledger_before, "initial owned fixture must not already have a settlement ledger");
+        }
+        let initial_observed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 1, lookup: true }).await.unwrap();
+        assert_eq!(initial_observed["effects"][0]["lookup"], json!({"status":"conclusive","outcome":"NOT_APPLIED","httpStatus":404}));
+        assert_eq!(initial_observed["effects"][0]["state"], "UNKNOWN");
+        assert_eq!(db.query_one("SELECT to_regclass($1) IS NOT NULL", &[&ledger_name]).await.unwrap().get::<_, bool>(0), ledger_before);
+        assert_eq!(retry(&config_path, &id).await.unwrap_err()["code"], "WIRE.EFFECT_UNKNOWN");
+        let listed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 50, lookup: false }).await.unwrap();
         let rows = listed["effects"].as_array().unwrap();
         assert_eq!(rows.len(), 1, "{listed}");
         let key = rows[0]["effectKey"].as_str().unwrap().to_owned();
@@ -371,8 +431,13 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         assert_eq!(unresolved().await, 1);
 
         // C. Authority: a role that cannot write the ledger cannot settle. Nothing changes.
+        assert!(cleanup.role.is_none());
+        assert!(db.query_one("SELECT NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=$1)", &[&role]).await.unwrap().get::<_, bool>(0));
+        db.batch_execute(&format!("CREATE ROLE {role} LOGIN")).await.unwrap();
+        let role_oid = Cleanup::role_oid(&db, &role).await;
+        cleanup.role = Some((role.clone(), role_oid));
         db.batch_execute(&format!(
-            "DROP ROLE IF EXISTS {role}; CREATE ROLE {role} LOGIN; GRANT USAGE ON SCHEMA {schema} TO {role}; GRANT SELECT,UPDATE ON {schema}.aip_effects,{schema}.aip_jobs TO {role}; \
+            "GRANT USAGE ON SCHEMA {schema} TO {role}; GRANT SELECT,UPDATE ON {schema}.aip_effects,{schema}.aip_jobs TO {role}; \
              GRANT USAGE ON SCHEMA {infra} TO {role}; GRANT SELECT ON {infra}.aip_effect_settlements TO {role}"
         ))
         .await
@@ -391,7 +456,9 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         unsafe {
             std::env::set_var(RESTRICTED_ENV, DB);
         }
+        assert_eq!(Cleanup::role_oid(&db, &role).await, role_oid, "fixture role identity changed");
         db.batch_execute(&format!("REVOKE ALL ON {schema}.aip_effects,{schema}.aip_jobs FROM {role}; REVOKE ALL ON SCHEMA {schema} FROM {role}; REVOKE ALL ON SCHEMA {infra} FROM {role}; REVOKE ALL ON {infra}.aip_effect_settlements FROM {role}; DROP ROLE {role}")).await.unwrap();
+        cleanup.role = None;
 
         // D. Applied: the operator supplies the provider's receipt. Nothing is sent.
         let applied = effects(
@@ -420,7 +487,7 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         let update = db.execute(&format!("UPDATE {infra}.aip_effect_settlements SET reason='x'"), &[]).await;
         let delete = db.execute(&format!("DELETE FROM {infra}.aip_effect_settlements"), &[]).await;
         assert!(update.is_err() && delete.is_err(), "the ledger is append-only");
-        let listed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 50 }).await.unwrap();
+        let listed = effects(&config_path, Effects::List { run: Some(id.clone()), limit: 50, lookup: false }).await.unwrap();
         assert!(listed["effects"].as_array().unwrap().is_empty(), "{listed}");
 
         // E. Redrive is the operator's explicit second step; the first call replays the receipt, the second goes out once.
@@ -438,7 +505,7 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         provider.post_mode.store(0, Ordering::SeqCst);
         let id2 = enqueue(format!("settle-not-applied-{lang:?}")).await;
         assert_eq!(settled(addr, &fp, &id2).await["run"]["error"], "WIRE.EFFECT_UNKNOWN");
-        let key2 = effects(&config_path, Effects::List { run: Some(id2.clone()), limit: 5 }).await.unwrap()["effects"][0]["effectKey"]
+        let key2 = effects(&config_path, Effects::List { run: Some(id2.clone()), limit: 5, lookup: false }).await.unwrap()["effects"][0]["effectKey"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -460,10 +527,113 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         provider.post_mode.store(0, Ordering::SeqCst);
         let id3 = enqueue(format!("settle-lookup-{lang:?}")).await;
         assert_eq!(settled(addr, &fp, &id3).await["run"]["error"], "WIRE.EFFECT_UNKNOWN");
-        let key3 = effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 5 }).await.unwrap()["effects"][0]["effectKey"]
+        let key3 = effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 5, lookup: false }).await.unwrap()["effects"][0]["effectKey"]
             .as_str()
             .unwrap()
             .to_owned();
+        // D-8 A: explicit bulk lookup may observe a whole bounded page, but
+        // not settle, create a ledger entry, or resend a provider mutation.
+        let digest_key = |name: &str| spike_v1_fixture::digest(&json!(name));
+        let nested_key = format!("jobs.callout:{}/http.crm:{}", digest_key("parent"), digest_key("pending"));
+        let undeclared = format!("http.other:{}", digest_key("undeclared"));
+        let non_http = format!("apply.Memo:{}", digest_key("data"));
+        let webhook = format!("http.delivery:{}", digest_key("delivery"));
+        let terminal = format!("http.crm:{}", digest_key("terminal"));
+        let malformed = [
+            "http.crm:".to_owned(),
+            format!("garbage/http.crm:{}", digest_key("prefix")),
+            format!("jobs.callout:short/http.crm:{}", digest_key("parent")),
+            format!("http.crm:{}", "A".repeat(64)),
+        ];
+        let mut extras =
+            vec![(nested_key.clone(), "PENDING"), (undeclared.clone(), "UNKNOWN"), (non_http.clone(), "UNKNOWN"), (webhook.clone(), "UNKNOWN")];
+        extras.extend(malformed.iter().cloned().map(|key| (key, "UNKNOWN")));
+        for (key, state) in &extras {
+            db.execute(
+                &format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1::text::uuid,$2,'d',$3)"),
+                &[&id3, key, state],
+            )
+            .await
+            .unwrap();
+        }
+        db.execute(&format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES($1::text::uuid,$2,'d','SUCCEEDED','{{}}'::jsonb)"),
+            &[&id3,&terminal]).await.unwrap();
+        let snapshot = format!("SELECT jsonb_agg(to_jsonb(e) ORDER BY effect_key)::text FROM {schema}.aip_effects e WHERE run_id=$1::text::uuid");
+        let before_rows: String = db.query_one(&snapshot, &[&id3]).await.unwrap().get(0);
+        let before_job: String =
+            db.query_one(&format!("SELECT to_jsonb(j)::text FROM {schema}.aip_jobs j WHERE id=$1::text::uuid"), &[&id3]).await.unwrap().get(0);
+        let ledger_before = effects(&config_path, Effects::History { run: Some(id3.clone()), limit: 5 }).await.unwrap();
+        let before_calls = provider.seen.lock().unwrap().len();
+        assert!(effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 0, lookup: true }).await.is_err());
+        let ordinary = effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 20, lookup: false }).await.unwrap();
+        assert_eq!(ordinary["effects"].as_array().unwrap().len(), 1 + extras.len());
+        assert!(ordinary["effects"].as_array().unwrap().iter().all(|row| row.get("lookup").is_none()));
+        assert_eq!(provider.seen.lock().unwrap().len(), before_calls, "default list never contacts a provider");
+
+        // Each eligible row receives exactly the provider key of its own
+        // journal entry; invalid kind/no declaration are isolated, not a whole-page error.
+        let expected_bulk_keys = [sh_digest(&format!("aip-effect:crm:{id3}:{key3}")), sh_digest(&format!("aip-effect:crm:{id3}:{nested_key}"))];
+        for (status, body, expected) in [
+            (200, json!({"state":"captured","private":"not-in-list"}), json!({"status":"conclusive","outcome":"APPLIED","httpStatus":200})),
+            (404, json!({"private":"not-in-list"}), json!({"status":"conclusive","outcome":"NOT_APPLIED","httpStatus":404})),
+            (200, json!({"state":"pending","private":"not-in-list"}), json!({"status":"inconclusive","code":"LOOKUP_INCONCLUSIVE"})),
+            (500, json!({"private":"not-in-list"}), json!({"status":"inconclusive","code":"LOOKUP_INCONCLUSIVE"})),
+        ] {
+            *provider.lookup.lock().unwrap() = (status, body);
+            let seen_before = provider.seen.lock().unwrap().len();
+            let bulk = effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 20, lookup: true }).await.unwrap();
+            assert_eq!(bulk["ok"], true);
+            assert!(!bulk.to_string().contains("not-in-list"));
+            let mut stripped = bulk.clone();
+            for row in stripped["effects"].as_array_mut().unwrap() {
+                let lookup = row.as_object_mut().unwrap().remove("lookup").unwrap();
+                match row["effectKey"].as_str().unwrap() {
+                    value if value == key3 || value == nested_key => assert_eq!(lookup, expected),
+                    value if value == undeclared => assert_eq!(lookup, json!({"status":"inconclusive","code":"LOOKUP_NOT_DECLARED"})),
+                    value if value == non_http || value == webhook || malformed.iter().any(|key| key == value) => {
+                        assert_eq!(lookup, json!({"status":"inconclusive","code":"EFFECT_NOT_SETTLEABLE"}))
+                    }
+                    other => panic!("unexpected listed effect {other}"),
+                }
+            }
+            assert_eq!(stripped, ordinary, "only lookup observation changes output");
+            let calls = provider.seen.lock().unwrap()[seen_before..].to_vec();
+            assert_eq!(calls.len(), 2, "only eligible HTTP effects are queried once");
+            assert!(calls.iter().all(|call| call.method == "GET"));
+            for key in &expected_bulk_keys {
+                assert_eq!(calls.iter().filter(|call| call.path.contains(&format!("key={key}"))).count(), 1);
+            }
+            assert_eq!(db.query_one(&snapshot, &[&id3]).await.unwrap().get::<_, String>(0), before_rows);
+            assert_eq!(
+                db.query_one(&format!("SELECT to_jsonb(j)::text FROM {schema}.aip_jobs j WHERE id=$1::text::uuid"), &[&id3])
+                    .await
+                    .unwrap()
+                    .get::<_, String>(0),
+                before_job
+            );
+            assert_eq!(effects(&config_path, Effects::History { run: Some(id3.clone()), limit: 5 }).await.unwrap(), ledger_before);
+            assert_eq!(retry(&config_path, &id3).await.unwrap_err()["code"], "WIRE.EFFECT_UNKNOWN");
+        }
+        // An overlapping classification is inconclusive, not a guessed outcome.
+        let original_config = std::fs::read(&config_path).unwrap();
+        let mut overlapping: Value = serde_json::from_slice(&original_config).unwrap();
+        let crm = overlapping["workers"]["integrations"].as_array_mut().unwrap().iter_mut().find(|i| i["name"] == "crm").unwrap();
+        crm["status_lookup"]["not_applied_statuses"] = json!([200, 404]);
+        std::fs::write(&config_path, overlapping.to_string()).unwrap();
+        *provider.lookup.lock().unwrap() = (200, json!({"state":"captured"}));
+        let overlap = effects(&config_path, Effects::List { run: Some(id3.clone()), limit: 20, lookup: true }).await;
+        std::fs::write(&config_path, original_config).unwrap();
+        let overlap = overlap.unwrap();
+        assert_eq!(overlap["effects"].as_array().unwrap().iter().filter(|row| row["lookup"]["code"] == "LOOKUP_INCONCLUSIVE").count(), 2);
+        assert_eq!(db.query_one(&snapshot, &[&id3]).await.unwrap().get::<_, String>(0), before_rows);
+        assert_eq!(effects(&config_path, Effects::History { run: Some(id3.clone()), limit: 5 }).await.unwrap(), ledger_before);
+
+        // Existing explicit single-effect settlement still uses the original
+        // receipt and audit semantics; remove only the synthetic extra owned rows.
+        for key in extras.iter().map(|(key, _)| key).chain(std::iter::once(&terminal)) {
+            db.execute(&format!("DELETE FROM {schema}.aip_effects WHERE run_id=$1::text::uuid AND effect_key=$2"), &[&id3, key]).await.unwrap();
+        }
+        let single_before = provider.seen.lock().unwrap().len();
         let lookup_args = SettleEffect { lookup: true, ..settle_args(&id3, &key3, None, None) };
         *provider.lookup.lock().unwrap() = (200, json!({"state":"pending"}));
         let inconclusive = effects(&config_path, Effects::Settle(lookup_args.clone())).await.unwrap_err();
@@ -476,7 +646,7 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
             .unwrap()
             .get(0);
         assert_eq!(still, 1, "an inconclusive lookup changes nothing");
-        let asked: Vec<Seen> = provider.seen.lock().unwrap().iter().filter(|s| s.method == "GET").cloned().collect();
+        let asked: Vec<Seen> = provider.seen.lock().unwrap()[single_before..].iter().filter(|s| s.method == "GET").cloned().collect();
         let expected_key = sh_digest(&format!("aip-effect:crm:{id3}:{key3}"));
         assert!(asked.iter().all(|s| s.path.contains(&format!("key={expected_key}"))), "{asked:?}: the lookup names the exact provider request");
         *provider.lookup.lock().unwrap() = (200, json!({"state":"captured","id":"ch_found"}));
@@ -498,6 +668,10 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         )
         .await
         .unwrap();
+        let seen_before = provider.seen.lock().unwrap().len();
+        let observed_live = effects(&config_path, Effects::List { run: Some(id2.clone()), limit: 5, lookup: true }).await.unwrap();
+        assert_eq!(observed_live["effects"][0]["lookup"], json!({"status":"inconclusive","code":"EFFECT_NOT_SETTLEABLE"}));
+        assert_eq!(provider.seen.lock().unwrap().len(), seen_before, "non-FAILED run is never queried");
         let refused = effects(
             &config_path,
             Effects::Settle(SettleEffect { status: Some(200), ..settle_args(&id2, "http.crm:live", Some("applied"), Some("x")) }),
@@ -512,4 +686,268 @@ async fn an_operator_settles_an_unknown_effect_and_the_job_continues_without_a_b
         provider_task.abort();
         let _ = provider_task.await;
     }
+}
+
+#[test]
+fn effects_list_lookup_is_an_explicit_cli_flag() {
+    use clap::Parser;
+    #[derive(clap::Parser)]
+    struct TestCli {
+        #[command(subcommand)]
+        command: Command,
+    }
+    for lookup in [false, true] {
+        let mut args = vec!["service", "jobs", "--config", "fixture.json", "effects", "list", "--limit", "7"];
+        if lookup {
+            args.push("--lookup");
+        }
+        let parsed = TestCli::try_parse_from(args).unwrap();
+        match parsed.command {
+            Command::Jobs { command: Jobs::Effects { command: Effects::List { run, limit, lookup: selected } }, .. } => {
+                assert!(run.is_none());
+                assert_eq!(limit, 7);
+                assert_eq!(selected, lookup);
+            }
+            _ => panic!("wrong parsed command"),
+        }
+    }
+}
+
+/** Worker-free operator evidence: the engine's actual managed table DDL and
+ * job store produce the journal context. No Worker, Auto isolation override,
+ * server listener, or provider mutation is invoked. Only the owned status
+ * endpoint receives requests. Set AIP_D8_CLI_BIN to the exact linked CLI for
+ * subprocess proof; otherwise exercise production service parsing/execution. */
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_bulk_lookup_observes_owned_journal_without_worker() {
+    use aip_execution::{
+        NewRun, Store,
+        application_schema::{self, Features},
+    };
+    use clap::Parser;
+    #[derive(Parser)]
+    struct TestCli {
+        #[command(subcommand)]
+        command: Command,
+    }
+    const LOOKUP_DB_ENV: &str = "AIP_D8_OWNED_LOOKUP_DB";
+    aip_test_support::validate_database_url(DB).expect("exclusive dedicated fixture database");
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let schema = format!("aip_d8_{nonce}");
+    let infra = aip_execution::infrastructure_schema(&schema).unwrap();
+    let role = format!("aip_d8_unused_{nonce}");
+    let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
+    Cleanup::claim_absent(&db, &schema, &infra, &role).await;
+    let directory = std::env::temp_dir().join(format!("aip-d8-owned-{nonce}"));
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&directory).unwrap();
+    let config_path = directory.join("service.json");
+    let mut cleanup = Cleanup { schemas: vec![], role: None, config: config_path.clone(), directory };
+    db.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
+    cleanup.record_schema(&db, &schema).await;
+    db.batch_execute(&format!("CREATE SCHEMA {infra}")).await.unwrap();
+    cleanup.record_schema(&db, &infra).await;
+    for statement in application_schema::ddl(&schema, Features { jobs: true, ..Default::default() }).unwrap() {
+        db.batch_execute(&statement).await.unwrap();
+    }
+    let store = Store::new(schema.clone()).unwrap();
+    let new_run = |key: &str| NewRun {
+        owner: "owned-fixture".into(),
+        actor: 1,
+        grant: json!({}),
+        operation: "callout".into(),
+        contract: "fixture-contract".into(),
+        deployment: "fixture-deployment".into(),
+        implementation: "fixture-impl".into(),
+        input: json!({}),
+        key: key.into(),
+        timeout_ms: 30_000,
+        max_attempts: 2,
+        ttl_ms: 60_000,
+        delay_ms: 0,
+        trace_id: None,
+    };
+    let failed = store.enqueue(&*db, new_run("failed")).await.unwrap();
+    let lease = store.claim(&*db, "owned-operator-fixture").await.unwrap().unwrap();
+    assert_eq!(lease.run_id.to_string(), failed.id);
+    assert!(store.fail(&*db, &lease, "WIRE.EFFECT_UNKNOWN").await.unwrap());
+    let id = failed.id;
+    let live = store.enqueue(&*db, new_run("live")).await.unwrap().id;
+    let digest_key = |name: &str| spike_v1_fixture::digest(&json!(name));
+    let unknown = format!("http.crm:{}", digest_key("unknown"));
+    let nested = format!("jobs.callout:{}/http.crm:{}", digest_key("parent"), digest_key("pending"));
+    let undeclared = format!("http.other:{}", digest_key("undeclared"));
+    let webhook = format!("http.delivery:{}", digest_key("webhook"));
+    let non_http = format!("apply.Memo:{}", digest_key("apply"));
+    let terminal = format!("http.crm:{}", digest_key("terminal"));
+    let live_key = format!("http.crm:{}", digest_key("live"));
+    let malformed = [
+        "http.crm:".to_owned(),
+        format!("garbage/http.crm:{}", digest_key("prefix")),
+        format!("jobs.callout:short/http.crm:{}", digest_key("short")),
+        format!("http.crm:{}", "A".repeat(64)),
+    ];
+    let mut entries = vec![
+        (unknown.clone(), "UNKNOWN"),
+        (nested.clone(), "PENDING"),
+        (undeclared.clone(), "UNKNOWN"),
+        (webhook.clone(), "UNKNOWN"),
+        (non_http.clone(), "UNKNOWN"),
+    ];
+    entries.extend(malformed.iter().cloned().map(|key| (key, "UNKNOWN")));
+    for (key, state) in &entries {
+        db.execute(
+            &format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1::text::uuid,$2,'fixture',$3)"),
+            &[&id, key, state],
+        )
+        .await
+        .unwrap();
+    }
+    db.execute(&format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state,result) VALUES($1::text::uuid,$2,'fixture','SUCCEEDED','{{}}'::jsonb)"), &[&id,&terminal]).await.unwrap();
+    db.execute(
+        &format!("INSERT INTO {schema}.aip_effects(run_id,effect_key,request_digest,state) VALUES($1::text::uuid,$2,'fixture','UNKNOWN')"),
+        &[&live, &live_key],
+    )
+    .await
+    .unwrap();
+
+    let provider = Arc::new(Provider {
+        post_mode: AtomicU8::new(1),
+        lookup: Mutex::new((200, json!({"state":"captured","private":"redact-me"}))),
+        seen: Mutex::new(Vec::new()),
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider_task = tokio::spawn(serve_provider(listener, provider.clone()));
+    let integration = |name: &str, path: &str, method: &str, extra: Value| {
+        let mut value = json!({"name":name,"url":format!("http://{address}{path}"),"method":method,"timeout_ms":1000,"max_request_bytes":4096,
+            "max_response_bytes":4096,"allow_loopback":true,"dns_refresh_seconds":0});
+        value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        value
+    };
+    let config = json!({"schema":schema,"database_url_env":LOOKUP_DB_ENV,"migrate_database_url_env":LOOKUP_DB_ENV,
+        "auth":{"issuer":"test","audience":"aip","jwks":{"kind":"file","path":"jwks.json"}},
+        "workers":{"directory":cleanup.directory,"language":"node","integrations":[
+            integration("crm","/crm","POST",json!({"status_lookup":{"endpoint":"crm.status","key_param":"key","applied_statuses":[200],
+                "applied_json_pointer":"/state","applied_values":["captured"],"not_applied_statuses":[404]}})),
+            integration("crm.status","/status","GET",json!({"query_params":["key"]}))],
+            "outbound_webhooks":[{"name":"delivery","signing_secret_env":"AIP_EFFECTS_CLI_TEST_WEBHOOK_SECRET","allow_loopback":true}]}});
+    std::fs::write(&config_path, config.to_string()).unwrap();
+    // SAFETY: only this test owns this distinct environment variable.
+    unsafe {
+        std::env::set_var(LOOKUP_DB_ENV, DB);
+    }
+    let binary = std::env::var_os("AIP_D8_CLI_BIN");
+    let list = |run: String, limit: i64, lookup: bool| {
+        let binary = binary.clone();
+        let config_path = config_path.clone();
+        async move {
+            let mut args = vec![
+                "jobs".to_owned(),
+                "--config".into(),
+                config_path.to_str().unwrap().into(),
+                "effects".into(),
+                "list".into(),
+                "--run".into(),
+                run,
+                "--limit".into(),
+                limit.to_string(),
+            ];
+            if lookup {
+                args.push("--lookup".into());
+            }
+            if let Some(binary) = binary {
+                let output = tokio::task::spawn_blocking(move || {
+                    std::process::Command::new(binary).arg("service").args(args).env(LOOKUP_DB_ENV, DB).output().unwrap()
+                })
+                .await
+                .unwrap();
+                if output.status.success() {
+                    Ok(serde_json::from_slice::<Value>(&output.stdout).expect("actual CLI JSON"))
+                } else {
+                    Err(json!({"exit":output.status.code()}))
+                }
+            } else {
+                let parsed = TestCli::try_parse_from(std::iter::once("service".to_owned()).chain(args)).unwrap();
+                aip_service::run(parsed.command).await
+            }
+        }
+    };
+    let ledger = format!("{infra}.aip_effect_settlements");
+    let effect_snapshot = format!("SELECT jsonb_agg(to_jsonb(e) ORDER BY run_id,effect_key)::text FROM {schema}.aip_effects e");
+    let job_snapshot = format!("SELECT jsonb_agg(to_jsonb(j) ORDER BY id)::text FROM {schema}.aip_jobs j");
+    let snapshot = |sql: String| {
+        let db = &db;
+        async move { db.query_one(&sql, &[]).await.unwrap().get::<_, String>(0) }
+    };
+    let effects_before = snapshot(effect_snapshot.clone()).await;
+    let jobs_before = snapshot(job_snapshot.clone()).await;
+    assert!(!db.query_one("SELECT to_regclass($1) IS NOT NULL", &[&ledger]).await.unwrap().get::<_, bool>(0));
+    assert!(list(id.clone(), 0, true).await.is_err());
+    assert!(provider.seen.lock().unwrap().is_empty());
+    let first = list(id.clone(), 20, true).await.unwrap();
+    assert_eq!(first["effects"].as_array().unwrap().len(), entries.len());
+    assert_eq!(first["effects"].as_array().unwrap().iter().filter(|row| row["lookup"]["outcome"] == "APPLIED").count(), 2);
+    assert_eq!(provider.seen.lock().unwrap().len(), 2);
+    assert!(!db.query_one("SELECT to_regclass($1) IS NOT NULL", &[&ledger]).await.unwrap().get::<_, bool>(0));
+    assert_eq!(snapshot(effect_snapshot.clone()).await, effects_before);
+    assert_eq!(snapshot(job_snapshot.clone()).await, jobs_before);
+
+    let before = provider.seen.lock().unwrap().len();
+    let ordinary = list(id.clone(), 20, false).await.unwrap();
+    assert_eq!(ordinary["effects"].as_array().unwrap().len(), entries.len());
+    assert!(ordinary["effects"].as_array().unwrap().iter().all(|row| row.get("lookup").is_none()));
+    assert_eq!(provider.seen.lock().unwrap().len(), before);
+    let ledger_snapshot = format!("SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY id),'[]'::jsonb)::text FROM {ledger} l");
+    let ledger_before = snapshot(ledger_snapshot.clone()).await;
+    assert_eq!(ledger_before, "[]");
+    let keys = [sh_digest(&format!("aip-effect:crm:{id}:{unknown}")), sh_digest(&format!("aip-effect:crm:{id}:{nested}"))];
+    for (status, body, expected) in [
+        (200, json!({"state":"captured","private":"redact-me"}), json!({"status":"conclusive","outcome":"APPLIED","httpStatus":200})),
+        (404, json!({"private":"redact-me"}), json!({"status":"conclusive","outcome":"NOT_APPLIED","httpStatus":404})),
+        (200, json!({"state":"pending","private":"redact-me"}), json!({"status":"inconclusive","code":"LOOKUP_INCONCLUSIVE"})),
+        (500, json!({"private":"redact-me"}), json!({"status":"inconclusive","code":"LOOKUP_INCONCLUSIVE"})),
+    ] {
+        *provider.lookup.lock().unwrap() = (status, body);
+        let before = provider.seen.lock().unwrap().len();
+        let mut bulk = list(id.clone(), 20, true).await.unwrap();
+        assert!(!bulk.to_string().contains("redact-me"));
+        for row in bulk["effects"].as_array_mut().unwrap() {
+            let observation = row.as_object_mut().unwrap().remove("lookup").unwrap();
+            let key = row["effectKey"].as_str().unwrap();
+            if key == unknown || key == nested {
+                assert_eq!(observation, expected);
+            } else if key == undeclared {
+                assert_eq!(observation, json!({"status":"inconclusive","code":"LOOKUP_NOT_DECLARED"}));
+            } else {
+                assert!(key == webhook || key == non_http || malformed.iter().any(|item| item == key));
+                assert_eq!(observation, json!({"status":"inconclusive","code":"EFFECT_NOT_SETTLEABLE"}));
+            }
+        }
+        assert_eq!(bulk, ordinary);
+        let calls = provider.seen.lock().unwrap()[before..].to_vec();
+        assert_eq!(calls.len(), 2);
+        assert!(calls.iter().all(|call| call.method == "GET" && call.idempotency_key.is_none()));
+        for key in &keys {
+            assert_eq!(calls.iter().filter(|call| call.path == format!("/status?key={key}")).count(), 1);
+        }
+        assert_eq!(snapshot(effect_snapshot.clone()).await, effects_before);
+        assert_eq!(snapshot(job_snapshot.clone()).await, jobs_before);
+        assert_eq!(snapshot(ledger_snapshot.clone()).await, ledger_before);
+    }
+    let before = provider.seen.lock().unwrap().len();
+    let live_result = list(live, 5, true).await.unwrap();
+    assert_eq!(live_result["effects"][0]["lookup"], json!({"status":"inconclusive","code":"EFFECT_NOT_SETTLEABLE"}));
+    assert_eq!(provider.seen.lock().unwrap().len(), before);
+    assert!(provider.seen.lock().unwrap().iter().all(|call| call.method == "GET"));
+    assert_eq!(snapshot(effect_snapshot).await, effects_before);
+    assert_eq!(snapshot(job_snapshot).await, jobs_before);
+    assert_eq!(snapshot(ledger_snapshot).await, ledger_before);
+    provider_task.abort();
+    let _ = provider_task.await;
 }

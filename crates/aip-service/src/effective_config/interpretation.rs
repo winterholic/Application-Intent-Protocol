@@ -562,8 +562,13 @@ pub(crate) const ENTRIES: &[Entry] = &[
     element("outbox_handlers[]").keys(&["topic!", "operation!", "principal!", "tenant?"]),
     element("message_handlers[]").keys(&["queue!", "operation!", "principal!", "tenant?", "owner?"]),
     // `job_policies[]` is an untagged enum (one operation or a group); serde cannot list its keys, so the key names are
-    // pinned here and `tests::completeness` asserts it is still undiscoverable.
-    element("job_policies[]").keys(&["operation", "operations", "max_attempts", "retry_uncaught_errors"]),
+    // pinned here (including the explicitly described nested backoff key); `tests::completeness` asserts it is still undiscoverable.
+    element("job_policies[]").keys(&["operation", "operations", "max_attempts", "retry_uncaught_errors", "backoff"]),
+    section("job_policies[].backoff").keys(&["initial_ms", "max_ms", "multiplier", "jitter"]),
+    dflt("job_policies[].backoff.initial_ms", "1000").range(100, 60_000),
+    dflt("job_policies[].backoff.max_ms", "30000").range(100, 3_600_000),
+    dflt("job_policies[].backoff.multiplier", "2").range(1, 4),
+    dflt("job_policies[].backoff.jitter", "none").text("none or full"),
     // --- file policies and scanning --------------------------------------------------------------------------------
     element("file_policies[]").keys(&["bucket!", "max_bytes?"]),
     Entry::new("file_policies[].types", Kind::List, Omitted::Required, NullRule::Refused, Merge::Replace),
