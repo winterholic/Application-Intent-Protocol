@@ -575,7 +575,6 @@ pub async fn run(wire: IdWire, wire_name: &str) {
     // Old successful copied request receipts remain replayable after binding.
     let replay = h.apply("copy-unbound", Some("2"), copied_note(wire, false, "copy-unbound")).await;
     assert_eq!((replay["ok"].as_bool(), replay["replayed"].as_bool()), (Some(true),Some(true)), "{replay}");
-    assert!(outcomes.iter().all(|(_, ok)| *ok), "computed owner accepted or left residue: {outcomes:?}");
     server.shutdown().await.unwrap();
     for (name, oid) in cleanup.0.iter().rev() {
         let valid: bool = db.query_one("SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname=$1 AND oid=$2 AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user))", &[name, oid]).await.unwrap().get(0);
@@ -584,6 +583,7 @@ pub async fn run(wire: IdWire, wire_name: &str) {
         assert!(db.query_one("SELECT to_regnamespace($1) IS NULL", &[name]).await.unwrap().get::<_, bool>(0));
     }
     cleanup.0.clear();
+    assert!(outcomes.iter().all(|(_, ok)| *ok), "computed owner accepted or left residue: {outcomes:?}");
 }
 
 fn memo_request(wire: IdWire, upsert: bool, shelf: i64, owner: Option<i64>, label: &str) -> Value {
