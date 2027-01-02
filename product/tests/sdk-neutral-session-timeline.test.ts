@@ -95,7 +95,7 @@ test("active old-write flight cannot overwrite recovered outcome or become disca
   const hold=barrier();
   const {client,traffic}=timeline(async c=>{
    if(c.path==="/read")return json(visible());
-   if(c.token==="Bearer initial"){await hold.hold();return json({ok:false,code:"WIRE.TOKEN_EXPIRED"})}
+   if(c.token==="Bearer initial"){await hold.hold();if(!recovered)throw new TypeError("initial ack lost");return json({ok:false,code:"WIRE.TOKEN_EXPIRED"})}
    if(!recovered)throw new TypeError("renewed ack lost");return json(receipt);
   });
   const write=client.apply(inspection,{key:"rotation-flight",retries:0});
@@ -119,16 +119,19 @@ test("active old-write flight cannot overwrite recovered outcome or become disca
  });
 });
 
-test("fresh identity observation failure clears cache, fences active calls, preserves journal",async()=>{
+test("fresh identity observation failure clears cache, fences active calls, preserves journal",async t=>{
+ for(const previouslyExpired of [false,true])await t.test(previouslyExpired?"after expiry observation":"clean verified generation",async()=>{
  let mode:"normal"|"expired"|"different"="normal";const readHold=barrier(),writeHold=barrier();let hold=false;
  const {client,traffic}=timeline(async c=>{
   if(hold&&c.token==="Bearer initial")await (c.path==="/read"?readHold:writeHold).hold();
   return json(c.path==="/read"?visible(c.token):receipt);
  },{session:c=>json(c.token==="Bearer renewed"?principal():mode==="expired"?{ok:false,code:"WIRE.TOKEN_EXPIRED"}:principal(mode==="different"?"42":"41"))});
  assert.deepEqual(await client.checkSession(),{actorId:"41",remainingMs:60000});
- await client.read(dashboard);assert.equal((await client.read(dashboard)).cached,true);
- mode="expired";await assert.rejects(client.checkSession(),{code:"WIRE.TOKEN_EXPIRED"});
- assert.equal(client.cache.size(),0);assert.equal((await client.read(dashboard)).stored,false);assert.deepEqual(await client.session(),{actorId:"41"});
+ if(previouslyExpired){
+  await client.read(dashboard);assert.equal((await client.read(dashboard)).cached,true);
+  mode="expired";await assert.rejects(client.checkSession(),{code:"WIRE.TOKEN_EXPIRED"});
+  assert.equal(client.cache.size(),0);assert.equal((await client.read(dashboard)).stored,false);assert.deepEqual(await client.session(),{actorId:"41"});
+ }
  mode="normal";hold=true;
  const read=client.read(dashboard),write=client.apply(inspection,{key:"principal-fence",retries:2});
  const rr=assert.rejects(read,{code:"CLIENT.SCOPE_CHANGED"}),wr=assert.rejects(write,WriteUnsettled);
@@ -138,13 +141,14 @@ test("fresh identity observation failure clears cache, fences active calls, pres
   const count=traffic().length;
   await assert.rejects(client.read(dashboard),{code:"WIRE.UNAUTHENTICATED"});
   await assert.rejects(client.apply(inspection,{key:"blocked",retries:0}),{code:"WIRE.UNAUTHENTICATED"});
-  assert.equal(traffic().length,count);assert.deepEqual(await client.session(),{actorId:"41"});
+  assert.equal(traffic().length,count);assert.deepEqual(client.pending(),["principal-fence"]);assert.deepEqual(await client.session(),{actorId:"41"});
  }finally{readHold.release();writeHold.release()}
  await Promise.all([rr,wr]);
  assert.deepEqual(client.pending(),["principal-fence"]);
  assert.equal(traffic().filter(c=>c.path==="/apply").length,1);
  assert.equal((await client.replaceSession("renewed"))[0].replayed,true);
  assert.deepEqual(client.pending(),[]);assert.equal((await client.read(dashboard)).stored,true);
+ });
 });
 
 test("fresh session check in flight cannot overwrite renewed generation",async()=>{

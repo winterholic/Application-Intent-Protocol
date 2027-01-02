@@ -29,7 +29,7 @@ test("first refusal and retry-after-lost-ack have distinct journal settlement",a
   await t.test(code,async()=>{
    const refusal={ok:false,code,retry:"later"};
    const first=timeline(c=>json(c.path==="/read"?visible():refusal));
-   const refused=await first.client.apply(inspection,{key:"initial-refusal",retries:0});
+   const refused=await first.client.apply(inspection,code==="WIRE.RATE_LIMITED"?{key:"initial-refusal"}:{key:"initial-refusal",retries:0});
    assert.deepEqual(refused,refusal);assert.deepEqual(first.client.pending(),[]);
    assert.equal(first.traffic().length,1);
    assert.equal((await first.client.read(dashboard)).stored,true);
@@ -72,10 +72,11 @@ test("active same-key callers share one physical attempt, cannot discard its cac
    if(++writes===1){await gate.hold();throw new TypeError("ack lost")}
    return json(receipt);
   });
-  const one=client.apply(inspection,{key:"active",retries:retry?1:0});
+  const options=retry?{key:"active"}:{key:"active",retries:0};
+  const one=client.apply(inspection,options);
   const first=retry?one:assert.rejects(one,WriteUnsettled);
   await gate.entered;
-  const two=client.apply(inspection,{key:"active",retries:retry?1:0});
+  const two=client.apply(inspection,options);
   const second=retry?two:assert.rejects(two,WriteUnsettled);
   try{
    assert.equal(client.discardPending("active"),false);
@@ -172,4 +173,42 @@ test("explicit abandonment after observed malformed refusal releases cache fence
  assert.equal(client.discardPending("discard-calibration"),true);
  assert.deepEqual(client.pending(),[]);assert.equal((await client.read(dashboard)).stored,true);
  sameBody(traffic().filter(c=>c.path==="/apply"),inspection,"discard-calibration");
+});
+
+test("preexecution refusal without retry hint is definitive only before the first lost acknowledgment",async t=>{
+ for(const code of ["WIRE.TOKEN_EXPIRED","WIRE.UNAUTHENTICATED","WIRE.BAD_REQUEST","WIRE.PAYLOAD_TOO_LARGE","WIRE.NOT_FOUND"])await t.test(code,async()=>{
+  const refusal={ok:false,code};
+  const first=timeline(c=>json(c.path==="/read"?visible():refusal));
+  assert.deepEqual(await first.client.apply(inspection,{key:"first-no-hint",retries:0}),refusal);
+  assert.deepEqual(first.client.pending(),[]);assert.equal(first.traffic().length,1);
+  assert.equal((await first.client.read(dashboard)).stored,true);
+  let attempts=0;
+  const uncertain=timeline(()=>{if(++attempts===1)throw new TypeError("ack lost");return json(attempts===2?refusal:receipt)});
+  await assert.rejects(uncertain.client.apply(inspection,{key:"uncertain-no-hint",retries:1}),WriteUnsettled);
+  assert.deepEqual(uncertain.client.pending(),["uncertain-no-hint"]);assert.equal(uncertain.traffic().length,2);
+  const recovered=await uncertain.client.retryPending();
+  assert.equal(recovered.length,1);assert.equal(recovered[0].replayed,true);
+  assert.deepEqual(uncertain.client.pending(),[]);assert.equal(uncertain.traffic().length,3);
+  sameBody(uncertain.traffic(),inspection,"uncertain-no-hint");
+ });
+});
+
+test("repeated explicit-key invocation does not multiply pending fences before batch recovery",async()=>{
+ let online=false;
+ const {client,traffic}=timeline(c=>{
+  if(c.path==="/read")return json(visible());
+  if(!online)throw new TypeError("ack unavailable");
+  return json(receipt);
+ });
+ for(let n=0;n<2;n++){
+  await assert.rejects(client.apply(inspection,{key:"repeated-explicit",retries:0}),WriteUnsettled);
+  assert.deepEqual(client.pending(),["repeated-explicit"]);
+ }
+ assert.equal((await client.read(dashboard)).stored,false);
+ online=true;
+ const recovered=await client.retryPending();
+ assert.equal(recovered.length,1);assert.equal(recovered[0].replayed,true);
+ assert.deepEqual(client.pending(),[]);assert.equal((await client.read(dashboard)).stored,true);
+ const writes=traffic().filter(c=>c.path==="/apply");
+ assert.equal(writes.length,3);sameBody(writes,inspection,"repeated-explicit");
 });
