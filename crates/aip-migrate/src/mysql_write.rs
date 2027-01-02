@@ -1837,7 +1837,26 @@ impl Session<'_> {
         let mut cx = self.ctx(caller.actor_id, &caller.now, false);
         let (mut cols, mut exprs) = (vec![], vec![]);
         let mut explicit_id = None;
-        for (f, src) in values {
+        // Server-owned field defaults (DEFAULT-01) join the INSERT; the stored row is judged by `allow` below, so the policy sees them.
+        // They stay out of `values`, which the temporal verification below reserves for caller-supplied literals.
+        let mut defaulted = vec![];
+        if spike_v3_write::defaults::declared(facts, target) {
+            for (field, fill) in spike_v3_write::defaults::fills(facts, target, values, caller)? {
+                let src = match fill {
+                    spike_v3_write::defaults::Fill::Value(src) => src,
+                    spike_v3_write::defaults::Fill::ActorUuid(handle) => {
+                        let sql = format!("SELECT resource_id FROM {} WHERE id = ?", meta_table("aip_actor_identities"));
+                        let rows = self.rows("default actor", &sql, &[Some(handle.to_string())]).await?;
+                        let Some(uuid) = vtext(rows.first().and_then(|row| row.as_ref(0))) else {
+                            return rej("WIRE.FORBIDDEN", "default actor를 채울 호출자 행이 없음");
+                        };
+                        Src::Lit(uuid, "uuid")
+                    }
+                };
+                defaulted.push((field, src));
+            }
+        }
+        for (f, src) in values.iter().chain(defaulted.iter()) {
             let col = column(facts, target, f).ok_or_else(|| internal("열 누락"))?;
             let e = match src {
                 Src::Lit(v, cast) => {

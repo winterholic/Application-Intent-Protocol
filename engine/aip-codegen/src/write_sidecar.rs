@@ -18,11 +18,13 @@ struct CreateField {
     name: String,
     ty: WireType,
     database_default: bool,
+    /// A server-owned `default` (DEFAULT-01): the server fills the field when the request omits it.
+    server_default: bool,
     range: Value,
 }
 impl CreateField {
     fn optional(&self) -> bool {
-        self.ty.nullable || self.database_default
+        self.ty.nullable || self.database_default || self.server_default
     }
 }
 struct CreateRequest {
@@ -46,7 +48,7 @@ fn requests(facts: &Value) -> Result<Vec<CreateRequest>, &'static str> {
         if !allowed.iter().any(|field| {
             let fd = &rf["fields"][field];
             let ty = fd["ty"].as_str().unwrap_or("");
-            matches!(ty.trim_end_matches('?'), "Time" | "Url") || (fd["databaseDefault"] == true && !ty.ends_with('?'))
+            matches!(ty.trim_end_matches('?'), "Time" | "Url") || ((fd["databaseDefault"] == true || fd.get("default").is_some()) && !ty.ends_with('?'))
         }) {
             continue;
         }
@@ -58,7 +60,13 @@ fn requests(facts: &Value) -> Result<Vec<CreateRequest>, &'static str> {
             if matches!(ty.base, Base::Other(_) | Base::List { .. } | Base::Record { .. } | Base::Float | Base::Int64) || ty.python(facts).is_none() {
                 return Err("UNSUPPORTED_ORDINARY_WRITE_TYPE");
             }
-            fields.push(CreateField { name: field, ty, database_default: fd["databaseDefault"] == true, range: fd["range"].clone() });
+            fields.push(CreateField {
+                name: field,
+                ty,
+                database_default: fd["databaseDefault"] == true,
+                server_default: fd.get("default").is_some(),
+                range: fd["range"].clone(),
+            });
         }
         requests.push(CreateRequest { resource: resource.to_owned(), fields, has_id: rf["fields"].get("id").is_some() });
     }

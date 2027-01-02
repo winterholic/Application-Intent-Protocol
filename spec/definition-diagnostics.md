@@ -497,6 +497,30 @@ resource Invoice {
 }
 ```
 
+### `DEF.BAD_DEFAULT`
+
+a field default that does not fit the field
+
+- 원인: `default` gives a server-owned value to a create that leaves the field out. The value must fit the field exactly like an assignment written by hand: an enum variant of the field's enum, an `Int` inside its range, a `Bool`, a `Text` inside its length range, a quoted `Decimal` with the declared scale or fewer digits. `default now` needs a `Time` field; `default actor` needs a non-null reference to the `actor` resource. `default null` is never written: an omitted nullable field is already null.
+- 수정: Write a literal of the field's type, use `now` on a `Time` field, or use `actor` on a non-null reference to the actor resource.
+
+```aip
+actor Member
+resource Member { fields { id: Id; name: Text } }
+resource Post {
+  fields { id: Id; author: Member default actor; createdAt: Time default now; views: Int(0..1000) default 0; title: Text }
+  rows read when true
+  expose create { allow true; fields title }
+}
+```
+
+### `DEF.DEFAULT_NOT_ALLOWED`
+
+`default` is not allowed here
+
+- 원인: A field default is declared only on a resource field, one per field, and never on `id`, on an `encrypted` field, or together with `default database` (the database owns that value). Parameters, inputs and outputs cannot carry one.
+- 수정: Remove the default, or move the rule to the field that may carry it. Use `default database` only for an adopted external column.
+
 ### `DEF.BAD_DECIMAL_TYPE`
 
 Decimal without precision and scale

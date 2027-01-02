@@ -65,7 +65,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
         "resource",
         "fields",
         "fields { id: Id; name: Text(1..100); owner: Member? }",
-        "열. id: Uuid는 UUID 기본키, id: Member는 Member.id를 공유하는 1:1 기본키/외래 키다. 공유 기본키는 참조 대상의 UUID/숫자 identity와 같은 wire 형식을 쓰며 null일 수 없다. Json은 JSON 값을 읽기 위한 타입이다. 외부 schema의 기본값 필드는 타입 뒤 default database로 선언한다(읽기 nullable은 유지, create 입력은 생략 가능). ?는 null 허용. owner: Member는 외래 키가 있는 참조(조인·traverse 가능). fields 안에서 `X.Id`는 쓸 수 없고 오류다(DEF.ID_FIELD_NEEDS_REFERENCE). 참조 `X`를 쓴다. resource마다 한 번",
+        "열. id: Uuid는 UUID 기본키, id: Member는 Member.id를 공유하는 1:1 기본키/외래 키다. 공유 기본키는 참조 대상의 UUID/숫자 identity와 같은 wire 형식을 쓰며 null일 수 없다. Json은 JSON 값을 읽기 위한 타입이다. 외부 schema의 기본값 필드는 타입 뒤 default database로 선언한다(읽기 nullable은 유지, create 입력은 생략 가능). 타입 뒤 `default 값`은 서버가 정하는 기본값이다: 리터럴(enum 값, 정수, true/false, 문자열, 따옴표 Decimal), `now`(Time 필드), `actor`(actor resource를 가리키는 null 불가 참조). create가 그 필드를 생략하면 서버가 `allow`를 판단하기 전에 채워서 `allow`가 최종 행을 본다. 호출자가 보낸 명시적 `null`은 생략으로 치지 않는다(null 불가 필드는 `WIRE.BAD_VALUE`). `id`·encrypted 필드·`default database`와는 함께 쓸 수 없고(`DEF.DEFAULT_NOT_ALLOWED`), 값이 필드 타입이나 범위에 안 맞으면 `DEF.BAD_DEFAULT`다. 전이의 `create` 효과가 생략한 기본값 필드도 같은 값으로 채워진다. ?는 null 허용. owner: Member는 외래 키가 있는 참조(조인·traverse 가능). fields 안에서 `X.Id`는 쓸 수 없고 오류다(DEF.ID_FIELD_NEEDS_REFERENCE). 참조 `X`를 쓴다. resource마다 한 번",
     ),
     ("resource", "rows", "rows read when condition", "호출자가 읽을 수 있는 행. 쓰지 않으면 읽을 수 있는 행이 없다"),
     (
@@ -370,7 +370,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ("transition", "delete", "delete", "대상 행 물리 삭제. to·patch·expect·repeat unchanged와 함께 쓸 수 없다"),
     ("transition", "allow", "allow condition", "누가 부를 수 있는지"),
     ("transition", "repeat", "repeat unchanged | reject", "이미 to 상태인 행에 다시 부를 때의 처리"),
-    ("transition effect", "create", "create R { f = v }", "같은 트랜잭션에서 행을 만든다"),
+    ("transition effect", "create", "create R { f = v }", "같은 트랜잭션에서 행을 만든다. 대상 필드가 `default`를 선언했고 효과가 생략하면 그 기본값(`now`, `actor`, 리터럴)을 쓴 것과 같다"),
     (
         "transition effect",
         "update",
@@ -390,7 +390,7 @@ pub const NOTES: &[(&str, &str, &str, &str)] = &[
     ("expose apply", "sameScope", "sameScope field", "대상 행이 모두 같은 값(예: 같은 동아리)이어야 한다"),
     ("expose apply", "internal", "internal", "공개 /apply와 묶음은 거절하고 extension·job의 access에 적은 전이만 부를 수 있다"),
     ("expose create", "allow", "allow condition", "새 행이 만족해야 하는 조건"),
-    ("expose create", "fields", "fields a, b", "호출자가 값을 줄 수 있는 필드"),
+    ("expose create", "fields", "fields a, b", "호출자가 값을 줄 수 있는 필드. 서버 기본값(`default`)이 있는 필수 필드는 적지 않아도 되며, 적지 않으면 호출자가 보낼 수 없고(`WIRE.FIELD_NOT_EXPOSED`) 적으면 호출자가 고르거나 생략해 기본값을 쓴다"),
     ("expose compose", "bulk", "bulk maxRows N", "최대 대상 수"),
     ("expose compose", "sameScope", "sameScope field", "대상이 같은 범위"),
     (

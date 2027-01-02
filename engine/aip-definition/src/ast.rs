@@ -23,12 +23,32 @@ pub struct EnumDecl {
 #[derive(Debug, Clone)]
 pub struct TypeRef {
     pub database_default: bool,
+    /// `default <literal>`, `default now` or `default actor`: a value the server fills when a create omits the field.
+    pub default: Option<FieldDefault>,
     pub encrypted: Option<Encryption>,
     pub name: String,
     pub id_of: bool,
     pub nullable: bool,
     pub range: Option<(i64, i64)>,
     pub decimal: Option<(u8, u8)>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum DefaultValue {
+    Int(i64),
+    /// A quoted literal: Text, Url, Email, Date or a Decimal string; the field type decides which.
+    Text(String),
+    Bool(bool),
+    /// A bare enum variant name.
+    Variant(String),
+    Now,
+    Actor,
+}
+
+#[derive(Debug, Clone)]
+pub struct FieldDefault {
+    pub value: DefaultValue,
     pub span: Span,
 }
 

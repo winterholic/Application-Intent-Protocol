@@ -493,6 +493,23 @@ pub static REGISTRY: &[Info] = &[
         ),
     ),
     i(
+        "DEF.BAD_DEFAULT",
+        "a field default that does not fit the field",
+        "`default` gives a server-owned value to a create that leaves the field out. The value must fit the field exactly like an assignment written by hand: an enum variant of the field's enum, an `Int` inside its range, a `Bool`, a `Text` inside its length range, a quoted `Decimal` with the declared scale or fewer digits. `default now` needs a `Time` field; `default actor` needs a non-null reference to the `actor` resource. `default null` is never written: an omitted nullable field is already null.",
+        "Write a literal of the field's type, use `now` on a `Time` field, or use `actor` on a non-null reference to the actor resource.",
+        concat!(
+            base!(),
+            "resource Post {\n  fields { id: Id; author: Member default actor; createdAt: Time default now; views: Int(0..1000) default 0; title: Text }\n  rows read when true\n  expose create { allow true; fields title }\n}\n"
+        ),
+    ),
+    i(
+        "DEF.DEFAULT_NOT_ALLOWED",
+        "`default` is not allowed here",
+        "A field default is declared only on a resource field, one per field, and never on `id`, on an `encrypted` field, or together with `default database` (the database owns that value). Parameters, inputs and outputs cannot carry one.",
+        "Remove the default, or move the rule to the field that may carry it. Use `default database` only for an adopted external column.",
+        "",
+    ),
+    i(
         "DEF.BAD_DECIMAL_TYPE",
         "Decimal without precision and scale",
         "A Decimal column has an exact size; it has no default.",

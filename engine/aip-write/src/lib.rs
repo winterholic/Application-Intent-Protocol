@@ -10,6 +10,7 @@ use tokio_postgres::{types::ToSql, Client, Transaction};
 pub mod composite;
 pub mod conflict;
 pub mod consent_gate;
+pub mod defaults;
 pub mod delegation;
 pub mod lease;
 mod sealed;
@@ -1769,6 +1770,9 @@ async fn create_row_with_conflict(
     conflict_key: Option<&[&str]>,
 ) -> Result<CreateAttempt, Reject> {
     delegation::gate(tx, knobs.delegation.as_ref(), target, delegation::CREATE_OPERATION).await?;
+    // Server-owned field defaults fill every omitted field before `allow` sees the candidate row (DEFAULT-01).
+    let with_defaults = defaults::fill(tx, facts, target, values, caller).await?;
+    let values = with_defaults.as_deref().unwrap_or(values);
     delegation::require_owned_values(tx, knobs.delegation.as_ref(), target, values).await?;
     consent_gate::gate(tx, caller.actor_id, knobs.delegation.is_some(), target, delegation::CREATE_OPERATION).await?;
     let ec = &facts["resources"][target]["exposeCreate"];

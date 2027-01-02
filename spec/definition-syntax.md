@@ -43,7 +43,7 @@
 
 | 키 | 형태 | 뜻 |
 |---|---|---|
-| `fields` | `fields { id: Id; name: Text(1..100); owner: Member? }` | 열. id: Uuid는 UUID 기본키, id: Member는 Member.id를 공유하는 1:1 기본키/외래 키다. 공유 기본키는 참조 대상의 UUID/숫자 identity와 같은 wire 형식을 쓰며 null일 수 없다. Json은 JSON 값을 읽기 위한 타입이다. 외부 schema의 기본값 필드는 타입 뒤 default database로 선언한다(읽기 nullable은 유지, create 입력은 생략 가능). ?는 null 허용. owner: Member는 외래 키가 있는 참조(조인·traverse 가능). fields 안에서 `X.Id`는 쓸 수 없고 오류다(DEF.ID_FIELD_NEEDS_REFERENCE). 참조 `X`를 쓴다. resource마다 한 번 |
+| `fields` | `fields { id: Id; name: Text(1..100); owner: Member? }` | 열. id: Uuid는 UUID 기본키, id: Member는 Member.id를 공유하는 1:1 기본키/외래 키다. 공유 기본키는 참조 대상의 UUID/숫자 identity와 같은 wire 형식을 쓰며 null일 수 없다. Json은 JSON 값을 읽기 위한 타입이다. 외부 schema의 기본값 필드는 타입 뒤 default database로 선언한다(읽기 nullable은 유지, create 입력은 생략 가능). 타입 뒤 `default 값`은 서버가 정하는 기본값이다: 리터럴(enum 값, 정수, true/false, 문자열, 따옴표 Decimal), `now`(Time 필드), `actor`(actor resource를 가리키는 null 불가 참조). create가 그 필드를 생략하면 서버가 `allow`를 판단하기 전에 채워서 `allow`가 최종 행을 본다. 호출자가 보낸 명시적 `null`은 생략으로 치지 않는다(null 불가 필드는 `WIRE.BAD_VALUE`). `id`·encrypted 필드·`default database`와는 함께 쓸 수 없고(`DEF.DEFAULT_NOT_ALLOWED`), 값이 필드 타입이나 범위에 안 맞으면 `DEF.BAD_DEFAULT`다. 전이의 `create` 효과가 생략한 기본값 필드도 같은 값으로 채워진다. ?는 null 허용. owner: Member는 외래 키가 있는 참조(조인·traverse 가능). fields 안에서 `X.Id`는 쓸 수 없고 오류다(DEF.ID_FIELD_NEEDS_REFERENCE). 참조 `X`를 쓴다. resource마다 한 번 |
 | `rows` | `rows read when condition` | 호출자가 읽을 수 있는 행. 쓰지 않으면 읽을 수 있는 행이 없다 |
 | `field` | `field name read when condition` | 필드별 읽기 조건. 조건이 거짓인 행에서 select하면 null이고 출력 타입은 nullable이다(열이 필수여도). 이 필드는 filter·sort·집계에 쓸 수 없다 |
 | `expose` | `expose read {..} \| expose apply T {..} \| expose apply a, b, c {..} \| expose create {..} \| expose compose {..} \| expose upsert {..} \| expose aggregate name` | 호출자에게 여는 것. 쓰지 않은 것은 열리지 않는다. `expose apply a, b, c { .. }`는 같은 본문을 가진 `expose apply` 여럿과 같다(모든 전이를 이름으로 적고 `*`는 없다). 없는 전이나 목록 안 중복은 각각 한 항목씩 쓴 것과 같은 오류다 |
@@ -185,7 +185,7 @@
 
 | 키 | 형태 | 뜻 |
 |---|---|---|
-| `create` | `create R { f = v }` | 같은 트랜잭션에서 행을 만든다 |
+| `create` | `create R { f = v }` | 같은 트랜잭션에서 행을 만든다. 대상 필드가 `default`를 선언했고 효과가 생략하면 그 기본값(`now`, `actor`, 리터럴)을 쓴 것과 같다 |
 | `update` | `update R [when condition] where f = v { g = w }  \|  update many R maxRows N [when condition] where f = v { g = w }` | 같은 트랜잭션에서 다른 행을 바꾼다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하고, 한 효과의 전체 대상 행 수에 상한을 적용한다. 여러 부모의 대상 행을 합쳐 상한을 넘으면 WIRE.EFFECT_TARGET_MISSING으로 전체 쓰기가 취소된다. many는 대상 행이 0개일 때도 성공할 수 있다. `when` 조건은 부모의 전이 전 상태에서 평가하고 조건을 만족하는 부모만 효과를 실행한다. 조건부 update의 값 식에 쓰는 부모의 필드도 전이 전 값을 읽는다. `when` guard에서는 transition input을 읽을 수 없다. MySQL의 조건부 값 식은 지원되는 scalar 리터럴·직접 사전 상태 필드 및 지원되는 산술로 제한된다. |
 | `latest` | `latest R row where condition order by row.created select row.field [otherwise fallback]` | update 값 또는 대상 일치 조건에서 서버가 고른 최신 행의 필드를 사용한다. 대상 조건은 선택 행이 없으면 일치하지 않아 단일 대상 효과가 전체 전이를 거부하며, 필수 필드 대입의 NULL 제한은 그대로다. 선택 부재까지 보호하도록 SERIALIZABLE을 요구한다. 정렬은 Int·Decimal·날짜/시각·참조 필드만 허용하며 NULL 마지막·내림차순이고 동률은 id 내림차순이다. 행이 없으면 NULL 또는 같은 타입의 `otherwise`를 쓰며, 선택한 행의 필드가 NULL이면 그 NULL을 보존한다. 갱신 대상 resource를 다시 조회할 수 없고 field-read로 가린 값도 사용할 수 없다 |
 | `delete` | `delete R where f = v  \|  delete many R maxRows N where f = v` | 같은 트랜잭션에서 다른 행을 물리 삭제한다. many는 maxRows(1~1000)와 부모 참조 조건이 필요하다 |
@@ -206,7 +206,7 @@
 | 키 | 형태 | 뜻 |
 |---|---|---|
 | `allow` | `allow condition` | 새 행이 만족해야 하는 조건 |
-| `fields` | `fields a, b` | 호출자가 값을 줄 수 있는 필드 |
+| `fields` | `fields a, b` | 호출자가 값을 줄 수 있는 필드. 서버 기본값(`default`)이 있는 필수 필드는 적지 않아도 되며, 적지 않으면 호출자가 보낼 수 없고(`WIRE.FIELD_NOT_EXPOSED`) 적으면 호출자가 고르거나 생략해 기본값을 쓴다 |
 
 ### expose compose
 

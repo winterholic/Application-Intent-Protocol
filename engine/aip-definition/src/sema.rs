@@ -4,6 +4,9 @@ use crate::limits::{MAX_POLICY_EXPANDED_DEPTH, MAX_POLICY_EXPANDED_NODES, MAX_PO
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+#[path = "default_values.rs"]
+mod default_values;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ty {
     Id(String),
@@ -390,6 +393,7 @@ impl<'a> Ctx<'a> {
         if t.database_default && owner.is_none() {
             self.d("DEF.TYPE_MISMATCH", "default database는 resource 필드에만 선언한다", t.span);
         }
+        self.default_outside_field(t, owner);
         let base = if t.id_of {
             if self.res.contains_key(t.name.as_str()) || (t.name == "principal" && self.principal_actor()) {
                 Ty::Id(t.name.clone())
@@ -1772,6 +1776,9 @@ impl<'a> Ctx<'a> {
                 if f.ty.database_default {
                     fields.get_mut(&f.name).unwrap()["databaseDefault"] = json!(true);
                 }
+                if let Some(default) = self.field_default_facts(r, f, &tt) {
+                    fields.get_mut(&f.name).unwrap()["default"] = default;
+                }
                 if let Some(encryption) = &f.ty.encrypted {
                     if let Some(metadata) = crate::encryption::annotation(self.spec, r, encryption) {
                         fields.get_mut(&f.name).unwrap()["encrypted"] = metadata;
@@ -2386,6 +2393,7 @@ impl<'a> Ctx<'a> {
                         vals.insert(f.clone(), val);
                     }
                 }
+                self.effect_create_defaults(target, &mut vals, sc);
                 for f in required_fields(target) {
                     if !vals.contains_key(&f) {
                         self.d("DEF.MISSING_ITEM", format!("`{resource}` 생성에 필수 필드 `{f}` 값 필요"), *span);
@@ -4324,7 +4332,7 @@ fn required_fields(r: &Resource) -> Vec<String> {
         .iter()
         .filter(|f| {
             let generated_id = f.name == "id" && !f.ty.id_of && matches!(f.ty.name.as_str(), "Id" | "Uuid");
-            !f.ty.nullable && !f.ty.database_default && !generated_id
+            !f.ty.nullable && !f.ty.database_default && f.ty.default.is_none() && !generated_id
         })
         .map(|f| f.name.clone())
         .collect()

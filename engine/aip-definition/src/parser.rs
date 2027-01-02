@@ -398,10 +398,40 @@ impl Parser {
         Ok(format!("Record<{}>", serde_json::to_string(&fields).expect("record descriptor serialization")))
     }
 
+    /// After `default`: a literal, `now` or `actor`. Which of them fits the field is `default_values.rs`'s decision.
+    fn field_default(&mut self) -> R<FieldDefault> {
+        let span = self.span();
+        let value = match self.peek().clone() {
+            Tok::Int(n) => {
+                self.next();
+                DefaultValue::Int(n)
+            }
+            Tok::Sym("-") => {
+                self.next();
+                DefaultValue::Int(-self.int()?)
+            }
+            Tok::Str(s) => {
+                self.next();
+                DefaultValue::Text(s)
+            }
+            Tok::Ident(word) => {
+                self.next();
+                match word.as_str() {
+                    "true" | "false" => DefaultValue::Bool(word == "true"),
+                    "now" => DefaultValue::Now,
+                    "actor" => DefaultValue::Actor,
+                    _ => DefaultValue::Variant(word),
+                }
+            }
+            _ => return self.err("`database` 또는 기본값(리터럴, `now`, `actor`)"),
+        };
+        Ok(FieldDefault { value, span })
+    }
+
     pub fn type_ref(&mut self) -> R<TypeRef> {
         let span = self.span();
         let name = self.ident()?;
-        let mut t = TypeRef { database_default: false, encrypted: None, name, id_of: false, nullable: false, range: None, decimal: None, span };
+        let mut t = TypeRef { database_default: false, default: None, encrypted: None, name, id_of: false, nullable: false, range: None, decimal: None, span };
         if self.eat_sym(".") {
             self.expect_kw("Id")?;
             t.id_of = true;
@@ -439,10 +469,16 @@ impl Parser {
             t.nullable = true;
         }
         loop {
-            if self.is_kw("default") && !t.database_default {
+            if self.is_kw("default") && !t.database_default && t.default.is_none() {
                 self.next();
-                self.expect_kw("database")?;
-                t.database_default = true;
+                if self.is_kw("database") {
+                    self.next();
+                    t.database_default = true;
+                } else {
+                    t.default = Some(self.field_default()?);
+                }
+            } else if self.is_kw("default") && !self.toks.get(self.pos + 1).is_some_and(|next| next.tok == Tok::Sym(":")) {
+                return Err(Diag::new("DEF.DEFAULT_NOT_ALLOWED", "한 필드에는 default를 하나만 쓴다(`default database`와 값 default는 함께 쓸 수 없음)", self.span()));
             } else if self.is_kw("encrypted") && !self.toks.get(self.pos + 1).is_some_and(|next| next.tok == Tok::Sym(":")) {
                 let span = self.span();
                 self.next();
