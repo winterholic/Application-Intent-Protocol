@@ -7,6 +7,7 @@ import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {cleanupTemp,startFixture} from "../test-support/service-fixture.mjs";
 import {sdkEntry} from "./final-support.mjs";
+import {createCache} from "../sdk/engine/cache.ts";
 const definition=readFileSync(new URL("./fixtures/ordinary-restoration-exhibits/app.aip",import.meta.url),"utf8");
 const seed=[
  "INSERT INTO ${S}.keeper(id,supervisor) VALUES(1,false),(2,false)",
@@ -32,16 +33,41 @@ for(const wire of ["decimal","safe"])test("ordinary policy-only relation depende
   const owner=connect(f.base,f.tokens.owner,contract,counted);
   const first=await owner.read(query);assert.equal(first.stored,true);assert.deepEqual(first.rows,expected);
   assert.equal((await owner.read(query)).cached,true);assert.equal(reads,1);
+  // A separate low-level cache isolates native dependency/tag invalidation
+  // from the high-level write's conservative unknown-outcome fence.
+  const dependencyCache=createCache({now:()=>0});
+  let dependencyReads=0;
+  const readDependency=()=>dependencyCache.read(query,async()=>{
+   dependencyReads++;
+   const result=(await f.post("/read",{query},{token:"owner"})).body;
+   assert.equal(result.ok,true,JSON.stringify(result));
+   assert.deepEqual(result.rows,expected);
+   assert.deepEqual(result.deps,before.deps);
+   assert.ok(typeof result.maxAgeMs==="number"&&result.maxAgeMs>0);
+   return result;
+  });
+  assert.equal((await readDependency()).stored,true);
+  assert.equal((await readDependency()).cached,true);assert.equal(dependencyReads,1);
+  assert.equal(dependencyCache.size(),1);
   const notesBefore=f.sql("SELECT jsonb_agg(to_jsonb(n) ORDER BY id)::text FROM ${S}.conservation_note n");
+  assert.equal(owner.cache.size(),1);
   const write=await owner.apply({apply:"Exhibit.display",target:{ids:[id(9)]}},{key:"policy-only-publish"});
   assert.equal(write.ok,true,JSON.stringify(write));assert.ok(write.tags.includes("Exhibit"));
   assert.ok(!write.tags.includes("ConservationNote"),"no child row was written");
+  assert.equal(owner.cache.size(),0,"same-client write fence clears resident cache");
+  assert.equal(dependencyCache.size(),1,"actual native dependency entry remains until write tags are applied");
+  dependencyCache.onWrite({status:"ok",changed:write.tags});
+  assert.equal(dependencyCache.size(),0,"actual parent tags invalidate unselected policy dependency");
+  const dependencyRefresh=await readDependency();
+  assert.equal(dependencyRefresh.cached,false);assert.equal(dependencyRefresh.stored,true);
+  assert.deepEqual(dependencyRefresh.rows,expected);assert.equal(dependencyReads,2);
+  assert.equal((await readDependency()).cached,true);assert.equal(dependencyReads,2);
   const refreshed=await owner.read(query);assert.equal(refreshed.cached,false);assert.deepEqual(refreshed.rows,expected);assert.equal(reads,2);
   assert.equal((await owner.read(query)).cached,true);assert.equal(reads,2);
   const newlyVisible=(await f.post("/read",{query},{token:"visitor"})).body;
   assert.equal(newlyVisible.ok,true);assert.deepEqual(newlyVisible.rows,expected);
   assert.equal(f.sql("SELECT published FROM ${S}.exhibit WHERE id=9"),"t");
   assert.equal(f.sql("SELECT jsonb_agg(to_jsonb(n) ORDER BY id)::text FROM ${S}.conservation_note n"),notesBefore);
-  console.log(JSON.stringify({wire,dependency:before.deps,tags:write.tags,ownerReads:reads,visitorVisibilityChanged:true,scope:"same-client cache only"}));
+  console.log(JSON.stringify({wire,dependency:before.deps,tags:write.tags,ownerReads:reads,dependencyReads,visitorVisibilityChanged:true,scope:"same-client write fence plus separate native dependency/tag cache"}));
  }finally{await f.stop()}
 });
