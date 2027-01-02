@@ -48,7 +48,8 @@ fn requests(facts: &Value) -> Result<Vec<CreateRequest>, &'static str> {
         if !allowed.iter().any(|field| {
             let fd = &rf["fields"][field];
             let ty = fd["ty"].as_str().unwrap_or("");
-            matches!(ty.trim_end_matches('?'), "Time" | "Url") || ((fd["databaseDefault"] == true || fd.get("default").is_some()) && !ty.ends_with('?'))
+            matches!(ty.trim_end_matches('?'), "Time" | "Url")
+                || ((fd["databaseDefault"] == true || fd.get("default").is_some()) && !ty.ends_with('?'))
         }) {
             continue;
         }

@@ -109,6 +109,10 @@ Local WP3 coordination: actual controlled PostgreSQL numeric/UUID bound-owner au
 
 [Verified managed resource admission isolation](evidence/PRODUCT-lock-based-admission-isolation-candidate-2027-01-02.md): actual RR concurrency exceeded existing file/job/message/object limits or returned storage errors; same real waiters now one accepted/one bounded quota denial at existing caps. Current baseline0/3→candidate3/3, exact formatted3/3 and retained object/rate63/63. Trigger RR specifically not newly tested; Worker/Auto/provider/MySQL gates unchanged. SEC-03/ARCH-03/FILE/JOB partial.
 
+## Current integration gate
+
+[Actual FAST / mechanical formatting reconciliation](evidence/PRODUCT-current-fast-format-closure-2027-01-02.md): prior exact full FAST22/24, NOT_PROVEN; tooling separate170 PASS, current exact pinned rustfmt9 paths mechanical/check exit0, no semantic change. Full current FAST not rerun at formatting checkpoint; later deliberately grouped exact release verification required.
+
 ## Coordination
 
 Refresh actual main and compare exact source branch/current checklist before editing. Reapply only feature deltas, not older whole files; shared service/lib and transport/infrastructure, SDK generics and verification selectors require exact coordinated hunks. Use one pinned retained build and grouped focused native/SDK/DB verification, not repeated installations or redundant evidence. Commit/push meaningful checkpoints; safely integrate verified non-conflicting changes into main without history rewrite. Preserve all existing public/security/compatibility and release boundaries. No new public auth trust/storage decision assumed. Additional key open areas: native stored Int64/Float and structural values (explicit compatibility decisions), first-party auth lifecycle, shared default/policy/reusable workflow, remaining HTTP/file/cache/RT, cleanup/architecture, independent comparative benchmarks and full RC. Each package reports real product capability and actual acceptance, not number of commits or tests.

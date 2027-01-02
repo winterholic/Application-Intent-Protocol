@@ -71,7 +71,8 @@ impl Poison {
     /// lets an error end the call ends it with the error of its last refused call.
     pub(crate) fn note(slot: &mut Option<Poison>, message: &Value, error: &Reject) {
         let refusal = declared_refusal(error);
-        let poison = slot.get_or_insert_with(|| Poison { cause: ctx_cause(op_label(message), error), detail: clip_detail(&error.msg), refusal: None });
+        let poison =
+            slot.get_or_insert_with(|| Poison { cause: ctx_cause(op_label(message), error), detail: clip_detail(&error.msg), refusal: None });
         if refusal.is_some() {
             poison.refusal = refusal;
         }
@@ -1107,7 +1108,18 @@ mod declarative_refusal_tests {
         }
         let long_text = "가".repeat(200);
         let too_long_text = "가".repeat(201);
-        let texts = ["Lot is not ready", " ", "", "tab\there", "line\nbreak", "zero\u{200b}width", "bidi\u{202e}", "soft\u{ad}hyphen", long_text.as_str(), too_long_text.as_str()];
+        let texts = [
+            "Lot is not ready",
+            " ",
+            "",
+            "tab\there",
+            "line\nbreak",
+            "zero\u{200b}width",
+            "bidi\u{202e}",
+            "soft\u{ad}hyphen",
+            long_text.as_str(),
+            too_long_text.as_str(),
+        ];
         for text in texts {
             assert_eq!(valid_error_message(text), valid_reject_message(text), "text {text:?}");
         }

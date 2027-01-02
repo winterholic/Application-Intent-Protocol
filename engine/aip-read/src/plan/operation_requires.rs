@@ -13,7 +13,13 @@ pub struct Requirements {
     pub errors: Vec<String>,
 }
 
-pub fn plan_operation_requirements(facts: &Value, name: &str, input: &Value, caller: &Caller, wire: crate::id_wire::IdWire) -> Result<Option<Requirements>, Reject> {
+pub fn plan_operation_requirements(
+    facts: &Value,
+    name: &str,
+    input: &Value,
+    caller: &Caller,
+    wire: crate::id_wire::IdWire,
+) -> Result<Option<Requirements>, Reject> {
     plan_operation_requirements_in(Dialect::Postgres, facts, name, input, caller, wire)
 }
 
@@ -74,7 +80,15 @@ pub fn plan_operation_requirements_for(
     let source = if bindings.is_empty() { String::new() } else { format!(" FROM (SELECT {bindings}) _aip_input") };
     let sql = format!("SELECT {}{source}", columns.join(", "));
     let (sql, params) = cx.params.finish_checked(sql)?;
-    let plan = Plan { deps: super::deps_of_in(dialect, facts, &sql), sql, params, deadline_ms: 2000, output_type: json!({}), cost: 1, null_is_denied: false };
+    let plan = Plan {
+        deps: super::deps_of_in(dialect, facts, &sql),
+        sql,
+        params,
+        deadline_ms: 2000,
+        output_type: json!({}),
+        cost: 1,
+        null_is_denied: false,
+    };
     Ok(Some(Requirements { plan, errors }))
 }
 

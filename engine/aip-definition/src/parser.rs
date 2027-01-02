@@ -436,7 +436,17 @@ impl Parser {
     pub fn type_ref(&mut self) -> R<TypeRef> {
         let span = self.span();
         let name = self.ident()?;
-        let mut t = TypeRef { database_default: false, default: None, encrypted: None, name, id_of: false, nullable: false, range: None, decimal: None, span };
+        let mut t = TypeRef {
+            database_default: false,
+            default: None,
+            encrypted: None,
+            name,
+            id_of: false,
+            nullable: false,
+            range: None,
+            decimal: None,
+            span,
+        };
         if self.eat_sym(".") {
             self.expect_kw("Id")?;
             t.id_of = true;
@@ -483,7 +493,11 @@ impl Parser {
                     t.default = Some(self.field_default()?);
                 }
             } else if self.is_kw("default") && !self.toks.get(self.pos + 1).is_some_and(|next| next.tok == Tok::Sym(":")) {
-                return Err(Diag::new("DEF.DEFAULT_NOT_ALLOWED", "한 필드에는 default를 하나만 쓴다(`default database`와 값 default는 함께 쓸 수 없음)", self.span()));
+                return Err(Diag::new(
+                    "DEF.DEFAULT_NOT_ALLOWED",
+                    "한 필드에는 default를 하나만 쓴다(`default database`와 값 default는 함께 쓸 수 없음)",
+                    self.span(),
+                ));
             } else if self.is_kw("encrypted") && !self.toks.get(self.pos + 1).is_some_and(|next| next.tok == Tok::Sym(":")) {
                 let span = self.span();
                 self.next();
@@ -1415,8 +1429,18 @@ impl Parser {
     }
 
     fn workflow_step(&mut self, name: String, span: Span) -> R<WorkflowStep> {
-        let mut step =
-            WorkflowStep { name, after: vec![], operation: None, each: None, with: vec![], wait: None, payload: vec![], allow: None, when: None, span };
+        let mut step = WorkflowStep {
+            name,
+            after: vec![],
+            operation: None,
+            each: None,
+            with: vec![],
+            wait: None,
+            payload: vec![],
+            allow: None,
+            when: None,
+            span,
+        };
         let mut seen = BTreeSet::new();
         self.expect_sym("{")?;
         loop {

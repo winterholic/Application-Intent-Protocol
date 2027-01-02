@@ -79,7 +79,11 @@ impl<'a> Ctx<'a> {
         }
         for q in requires {
             if !self.spec.errors.iter().any(|e| e.name == q.error) {
-                self.d("DEF.UNKNOWN_SYMBOL", format!("{what}의 require가 선언하지 않은 error `{}`를 가리킴. `error {} \"문장\"`을 선언한다", q.error, q.error), q.error_span);
+                self.d(
+                    "DEF.UNKNOWN_SYMBOL",
+                    format!("{what}의 require가 선언하지 않은 error `{}`를 가리킴. `error {} \"문장\"`을 선언한다", q.error, q.error),
+                    q.error_span,
+                );
             }
             let cond = self.bool_of(&q.cond, sc);
             let Some(cond) = self.run(cond) else { continue };

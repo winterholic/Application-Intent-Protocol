@@ -40,10 +40,14 @@ pub fn explain_cause(cause: &str) -> Option<&'static str> {
         "auth.principal_revoked" => "the principal bound to this subject is disabled (principal revoke)",
         "auth.token_revoked" => "the token was issued before the principal's not-before time; request a new token",
         "auth.actor_missing" => "the principal is bound to an actor row that no longer exists",
-        "auth.api_key_invalid" => "the bearer looks like an API key (aipk_ prefix) but no active key matches it, or api_keys is not enabled in accounts",
+        "auth.api_key_invalid" => {
+            "the bearer looks like an API key (aipk_ prefix) but no active key matches it, or api_keys is not enabled in accounts"
+        }
         "auth.api_key_revoked" => "the API key was revoked or rotated; issue a new one with `aip service api-key issue`",
         "auth.api_key_expired" => "the API key passed its expiry; rotate it with `aip service api-key rotate`",
-        "auth.session_ended" => "the login session of this access token ended (logout, refresh reuse, password reset or account disabled); log in again",
+        "auth.session_ended" => {
+            "the login session of this access token ended (logout, refresh reuse, password reset or account disabled); log in again"
+        }
         "auth.email_unverified" => "auto-provisioning requires an email_verified claim that is true",
         "auth.provision_claims" => "the username or email claim that auto-provisioning reads is missing or malformed",
         _ => return None,

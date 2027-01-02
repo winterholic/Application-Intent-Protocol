@@ -78,7 +78,13 @@ fn field_object(facts: &Value, resource: &str, names: &Value, wire: IdWire, requ
             val["x-aip-database-default"] = json!(true);
         }
         props.insert(name.to_owned(), val);
-        if require_all || (create && !ty.ends_with('?') && field["databaseDefault"] != true && field.get("default").is_none() && !(name == "id" && ty == format!("Id<{resource}>"))) {
+        if require_all
+            || (create
+                && !ty.ends_with('?')
+                && field["databaseDefault"] != true
+                && field.get("default").is_none()
+                && !(name == "id" && ty == format!("Id<{resource}>")))
+        {
             required.push(name.to_owned());
         }
     }

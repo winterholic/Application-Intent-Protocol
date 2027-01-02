@@ -807,9 +807,9 @@ impl Session<'_> {
                 judged.unchanged.push(id);
             } else if from == Some(true) {
                 // BIZ-03: only a caller who passed allow and from may learn which declared requirement failed.
-                if let Some(refused) = spike_v3_write::refusal::first_refusal(self.facts, &t, |i| {
-                    vtruth(row.as_ref(spike_v3_write::refusal::FIRST_COLUMN + i))
-                }) {
+                if let Some(refused) =
+                    spike_v3_write::refusal::first_refusal(self.facts, &t, |i| vtruth(row.as_ref(spike_v3_write::refusal::FIRST_COLUMN + i)))
+                {
                     return Err(refused);
                 }
                 judged.change.push(id);

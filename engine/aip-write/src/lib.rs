@@ -600,7 +600,10 @@ fn judge_query(
         TargetSpec::Ids(ids) => {
             let p = cx.params.bind(Some(id_array(ids)), id_array_cast(facts, res));
             // 행 정책을 WHERE에 둬서 안 보이는 행은 잠그지도 기다리지도 않는다(R2B-11).
-            format!("SELECT t.id, {allow}, {from}, {done}, {scope_sql}{requires} FROM {} t WHERE t.id = ANY({p}) AND {vis} ORDER BY t.id{lock}", table(res))
+            format!(
+                "SELECT t.id, {allow}, {from}, {done}, {scope_sql}{requires} FROM {} t WHERE t.id = ANY({p}) AND {vis} ORDER BY t.id{lock}",
+                table(res)
+            )
         }
         TargetSpec::Where(conds) => {
             let lim = cx.params.bind(Some((bulk + 1).to_string()), "bigint");
@@ -610,7 +613,11 @@ fn judge_query(
                 let p = cx.params.bind(Some(val.clone()), cast);
                 w.push(format!("(t.{col} = {p})"));
             }
-            format!("SELECT t.id, TRUE, {from}, {done}, {scope_sql}{requires} FROM {} t WHERE {} ORDER BY t.id LIMIT {lim}{lock}", table(res), w.join(" AND "))
+            format!(
+                "SELECT t.id, TRUE, {from}, {done}, {scope_sql}{requires} FROM {} t WHERE {} ORDER BY t.id LIMIT {lim}{lock}",
+                table(res),
+                w.join(" AND ")
+            )
         }
     };
     let params = cx.params.values.clone();
