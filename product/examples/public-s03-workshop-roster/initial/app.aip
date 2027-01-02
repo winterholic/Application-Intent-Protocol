@@ -1,0 +1,52 @@
+actor RosterPerson
+enum SeatRole { MEMBER, ORGANIZER }
+resource RosterPerson {
+ fields { id: Id; label: Text(1..60) }
+ rows read when true
+ expose read { select id,label }
+}
+predicate inWorkshop(p: RosterPerson, org: Workshop.Id) = exists RosterSeat where person = p and workshop = org
+resource Workshop {
+ fields { id: Id; code: Text(1..40); label: Text(1..80); organizer: RosterPerson default actor }
+ unique code
+ rows read when organizer = actor or inWorkshop(actor,id)
+ expose create { allow organizer = actor; fields code,label,organizer }
+ expose read { select id,code,label,organizer; refIds organizer; filter code.eq; sort code,id; budget { rows 30; depth 1; cost 1000; deadline 2s } }
+}
+resource RosterSeat {
+ fields { id: Id; workshop: Workshop; person: RosterPerson; role: SeatRole default MEMBER }
+ unique workshop,person
+ rows read when workshop.organizer = actor or inWorkshop(actor,workshop.id)
+ expose create { allow workshop.organizer = actor and (role = MEMBER or (role = ORGANIZER and person = actor)); fields workshop,person,role }
+ expose read {
+  select id,workshop,person,role
+  refIds workshop,person
+  filter workshop.eq,person.eq
+  sort id
+  traverse person { select id,label }
+  budget { rows 50; depth 2; cost 1800; deadline 2s }
+ }
+}
+resource WorkDepartment {
+ fields { id: Id; workshop: Workshop; code: Text(1..40) }
+ unique workshop,code
+ rows read when workshop.organizer = actor or inWorkshop(actor,workshop.id)
+ expose create { allow workshop.organizer = actor; fields workshop,code }
+ expose read { select id,workshop,code; refIds workshop; filter workshop.eq; sort code,id; budget { rows 40; depth 1; cost 1200; deadline 2s } }
+}
+resource WorkTeam {
+ fields { id: Id; workshop: Workshop; department: WorkDepartment; code: Text(1..40) }
+ unique workshop,code
+ check departmentBelongs when department.workshop = workshop
+ rows read when workshop.organizer = actor or inWorkshop(actor,workshop.id)
+ expose create { allow workshop.organizer = actor and department.workshop = workshop; fields workshop,department,code }
+ expose read { select id,workshop,department,code; refIds workshop,department; filter workshop.eq,department.eq; sort code,id; budget { rows 40; depth 1; cost 1200; deadline 2s } }
+}
+resource WorkTeamSeat {
+ fields { id: Id; team: WorkTeam; seat: RosterSeat }
+ unique team,seat
+ check sameWorkshop when team.workshop = seat.workshop
+ rows read when team.workshop.organizer = actor or inWorkshop(actor,team.workshop.id)
+ expose create { allow team.workshop.organizer = actor and team.workshop = seat.workshop; fields team,seat }
+ expose read { select id,team,seat; refIds team,seat; filter team.eq; sort id; budget { rows 60; depth 1; cost 1800; deadline 2s } }
+}
