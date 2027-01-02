@@ -65,6 +65,10 @@ This is the cross-session ownership and handoff map, not an acceptance checklist
 
 [Verified current debug kit and neutral pointer matrix](evidence/PRODUCT-current-package-and-neutral-pointer-matrix-2027-01-02.md): default9/9 and optional author-tools23/23, exact source hashes and real relocated installed SDK consumers both wires; no app/port/source tree in shipped runtime kit. Also new ordinary projection matrix actual4 plus retained2 across actions/wires, preserving all historical ORM-specific behavior gates. OPS-04 and CLEAN-02 partial.
 
+## Dormant historical replay source retired
+
+[Verified 13-file archive retirement](evidence/CLEAN-02-retired-original-replay-archives-WIP-2027-01-02.md) removes 31,849 bytes of inactive app-bound replay source from current tree, retains prior Git pointers/findings and historical manual staging path. Eight existing guards before/after, exact unchanged524 product source hashes and235 declaration/golden entries; no active selector, runtime or CI gate removed. Other active historical app/runtime references still require independent conservation.
+
 ## Coordination
 
 Refresh actual main and compare exact source branch/current checklist before editing. Reapply only feature deltas, not older whole files; shared service/lib and transport/infrastructure, SDK generics and verification selectors require exact coordinated hunks. Use one pinned retained build and grouped focused native/SDK/DB verification, not repeated installations or redundant evidence. Commit/push meaningful checkpoints; safely integrate verified non-conflicting changes into main without history rewrite. Preserve all existing public/security/compatibility and release boundaries. No new public auth trust/storage decision assumed. Additional key open areas: native stored Int64/Float and structural values (explicit compatibility decisions), first-party auth lifecycle, shared default/policy/reusable workflow, remaining HTTP/file/cache/RT, cleanup/architecture, independent comparative benchmarks and full RC. Each package reports real product capability and actual acceptance, not number of commits or tests.
