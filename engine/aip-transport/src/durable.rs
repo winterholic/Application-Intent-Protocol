@@ -81,6 +81,15 @@ async fn retry_request<C: Sync>(
     }
 }
 
+/// The managed admission quotas count current rows under their per-owner
+/// advisory lock. Explicitly begin READ COMMITTED before principal/policy
+/// queries, so a DSN's REPEATABLE READ default cannot retain an older
+/// snapshot across that lock wait. Worker data effects select their own
+/// isolation separately; do not apply this to ordinary read snapshots.
+async fn begin_managed_admission(db: &mut Client) -> Result<tokio_postgres::Transaction<'_>> {
+    db.build_transaction().isolation_level(tokio_postgres::IsolationLevel::ReadCommitted).start().await.map_err(db_error)
+}
+
 async fn finish_request(tx: tokio_postgres::Transaction<'_>, response: Result<Value>) -> Result<Value> {
     match response {
         Ok(value) => {
@@ -811,7 +820,7 @@ async fn submit_as_service_in_tenant(
     }
     let s = schema(rt)?.to_string();
     let mut db = connect(rt).await?;
-    let tx = db.transaction().await.map_err(db_error)?;
+    let tx = begin_managed_admission(&mut db).await?;
     let grant = service_grant(&tx, &s, principal).await?;
     guard(&tx, rt, &grant).await?;
     let run = submit(&tx, rt, facts, wire, &grant, name, input, key, 0, true).await?;
@@ -1166,7 +1175,11 @@ pub(crate) async fn handle(db: &mut Client, rt: &Runtime, facts: &Value, wire: I
         retry_request(db, path, &(rt, facts, wire, path, body, grant), |db, context| {
             Box::pin(async move {
                 let (rt, facts, wire, path, body, grant) = *context;
-                let tx = db.transaction().await.map_err(db_error)?;
+                let tx = if matches!(path, "/jobs/enqueue" | "/files/put" | "/messages/enqueue") {
+                    begin_managed_admission(db).await?
+                } else {
+                    db.transaction().await.map_err(db_error)?
+                };
                 let response = request_in(&tx, rt, facts, wire, path, body, grant).await;
                 finish_request(tx, response).await
             })
