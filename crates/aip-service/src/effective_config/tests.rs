@@ -127,6 +127,21 @@ fn reported_limits_match_runtime_and_baseline_values() {
 }
 
 #[test]
+fn answered_status_retry_provenance_preserves_positions_and_redaction() {
+    let fixed=|name:&str,retry:Option<Value>| {
+        let mut entry=json!({"name":name,"url":"https://provider.example","method":"POST","timeout_ms":1000,"max_request_bytes":1024,"max_response_bytes":1024});
+        if let Some(retry)=retry { entry["retry"]=retry; }
+        entry
+    };
+    let (_,omitted)=resolved(json!({"workers":{"directory":"./private-work","language":"node","integrations":[fixed("private_first",None),fixed("private_second",None)]}}));
+    assert!(omitted.get("integrationRetryPolicies").is_none());
+    let (_,selected)=resolved(json!({"workers":{"directory":"./private-work","language":"node","integrations":[fixed("private_first",None),fixed("private_second",Some(json!({"statuses":[503,429]})))]}}));
+    assert_eq!(selected["integrationRetryPolicies"],json!([{"index":0},{"index":1,"statuses":[{"value":429,"source":"explicit"},{"value":503,"source":"explicit"}],"honor_retry_after":{"value":false,"source":"default"}}]));
+    let serialized=selected.to_string();
+    for hidden in ["private_first","private_second","private-work","provider.example"] { assert!(!serialized.contains(hidden)); }
+}
+
+#[test]
 fn explicit_job_backoff_reports_only_selected_timing_with_partial_provenance() {
     let (_, effective) =
         resolved(json!({"job_policies":[{"operation":"private_a"},{"operation":"private_b","backoff":{"initial_ms":200,"jitter":"full"}}]}));

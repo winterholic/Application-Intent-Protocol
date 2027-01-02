@@ -74,7 +74,7 @@ fn entries(report: &Value) -> Result<Entries, Value> {
         return Err(projection_failure());
     }
     let mut output = Entries::new();
-    for section in ["fields", "sections", "derived", "jobPolicy", "workloadBudgets"] {
+    for section in ["fields", "sections", "derived", "jobPolicy", "workloadBudgets", "integrationRetryPolicies"] {
         if let Some(value) = report.get(section) {
             collect(value, &pointer("", section), &mut output)?;
         }
