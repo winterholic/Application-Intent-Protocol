@@ -104,7 +104,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | AUTH-02 | P0 | 세션 기본 및 변형 | 최소 선언으로 선택; 만료·sliding·저장소·폐기 등 부분 변경; 안전 기본값 | 실제 브라우저/SDK·동시성·보안 정책 회귀 | IN_PROGRESS |
 | AUTH-03 | P0 | 토큰·계정 수명 | 가입·로그인·로그아웃·refresh·검증·복구를 공통 처리, 정책만 변경 | 실제 인증 흐름/수명/오류 및 기존 JWT 회귀 | IN_PROGRESS |
 | AUTH-04 | P0 | 기계 인증 | API key scope·만료·회전·폐기 또는 공통 provider 계약 | 실제 machine principal 정책 검증 | IN_PROGRESS |
-| AUTH-05 | P0 | 외부 IdP 및 복합 인증 | 명시적 선택/경로 정책·principal mapping; 앱별 인증 서버 불필요 | 통제된 실제 IdP 및 경로별 인가 동등성 | BASELINE_REVIEW |
+| AUTH-05 | P0 | 외부 IdP 및 복합 인증 | 명시적 선택/경로 정책·principal mapping; 앱별 인증 서버 불필요 | 통제된 실제 IdP 및 경로별 인가 동등성 | IN_PROGRESS |
 
 ### SEC — 공통 안전성
 
@@ -138,7 +138,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | BIZ-01 | P0 | 조건·분기 | 기존 동작을 typed 조건과 중간 결과로 재사용; 일반 분기에 extension 강제하지 않음 | 두 도메인 및 오류/권한·정적 거부 | IN_PROGRESS |
-| BIZ-02 | P0 | bounded 반복 | 목록·일괄 처리에 실행 상한 및 실패 의미 | 경계/부분 실패/동시성 검증 | BASELINE_REVIEW |
+| BIZ-02 | P0 | bounded 반복 | 목록·일괄 처리에 실행 상한 및 실패 의미 | 경계/부분 실패/동시성 검증 | IN_PROGRESS |
 | BIZ-03 | P0 | 재사용 업무 규칙 | 읽기·쓰기·job에서 하나의 규칙과 typed 업무 오류 | 규칙 변경 1곳 및 다경로 회귀 | IN_PROGRESS |
 | BIZ-04 | P0 | transaction 경계 | 일반 원자 조합·격리·충돌·재시도 의미 통일; 특수 제어의 필요성 재평가 | 실DB 복합 업무 및 rollback | IN_PROGRESS |
 
@@ -149,7 +149,7 @@ A 완료까지 모든 독립 검증이나 설계를 중단하라는 뜻은 아�
 | ID | 우선 | 작업 | 구체적 수용 조건 | 검증 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | FLOW-01 | P0 | 선언형 지속 조합 | 기존 graph·wait·signal을 업무 동작·조건과 결합 | 재시작 후 지속 실행/실패 | IN_PROGRESS |
-| FLOW-02 | P0 | 보상·Saga | 재사용 가능한 실패·보상 계약; 외부 효과의 불확실성 보존 | 중단·중복·부분 완료·대사 | BASELINE_REVIEW |
+| FLOW-02 | P0 | 보상·Saga | 재사용 가능한 실패·보상 계약; 외부 효과의 불확실성 보존 | 중단·중복·부분 완료·대사 | IN_PROGRESS |
 | FLOW-03 | P1 | 승인 패턴 | quorum·반려·기한·재할당을 재사용 가능한 조합으로 표현 | 담당 변경·동시 승인·재시작 | BASELINE_REVIEW |
 | FLOW-04 | P1 | 업무 변경 | 진행 중 workflow 정의 변경의 호환·버전·운영 처리 | 구/신 실행 및 migration 시나리오 | BASELINE_REVIEW |
 
@@ -444,6 +444,8 @@ RC-05: RC-01 RC-02 RC-03 RC-04 BENCH-05 AI-04
 - [관리형 잠금 기반 입장 제한 실제 검증](evidence/PRODUCT-lock-based-admission-isolation-candidate-2027-01-02.md): 기존 제한 초과 및 storage 오류 실제 재현 후 요청 경쟁에서도 정해진 file/job/message/object/rate 한도·재생 의미를 보존. SEC-03 IN_PROGRESS, ARCH-03·FILE/JOB 추가 부분 증거. 실제 trigger RR/전체 provider/Worker/MySQL/RC는 별도이다.
 
 - [승인된 작업 재시도 설정](evidence/PRODUCT-job-config-backoff-candidate-2027-01-02.md), [운영자 명시적 외부 효과 일괄 상태 조회](evidence/PRODUCT-JOB-02-D8A-operator-bulk-lookup-candidate-2027-01-02.md): 기존 default/UNKNOWN/권한 유지, 실제 PostgreSQL·설정·운영자 CLI 및 MySQL 컴파일의 부분 증거. JOB-02 및 OPS-03은 IN_PROGRESS, 실제 Worker/외부 provider/live MySQL/RC 남음.
+
+- [현지 소유자 신규 승인 범위 및 부분 구현](evidence/NEXT-AREAS-founder-decisions-2027-01-02.md), [현지 진행 기록](ACTIVE-PACKAGES.md): AUTH-05의 실제 issuer/principal 충돌 방지와 인증 동등성 검증, BIZ-02의 opt-in 실패 대상 보고, [FLOW-02 보상 store/host의 Worker-free 부분 검증](evidence/CL-SAGA-P1-P2-2027-01-02.md). 해당 세 항목 IN_PROGRESS, 다중 IdP 전체/실제 IdP, saga 최종 공개 문법 및 실제 Worker/외부 효과, 전체 MySQL/RC 수용은 남는다. 새 DONE 없음.
 
 ## 증거 장부 양식
 
