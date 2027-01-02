@@ -1,0 +1,27 @@
+// Independent specimen watch list and conservation condition annotations.
+actor Custodian
+resource Custodian { fields { id: Id } rows read when id = actor }
+resource Specimen {
+ fields { id: Id; label: Text(1..60); available: Bool }
+ rows read when available = true
+ expose read { select id,label; sort id; budget { rows 20; depth 1; cost 500; deadline 2s } }
+}
+resource WatchMark {
+ fields { id: Id; owner: Custodian; specimen: Specimen }
+ unique owner,specimen
+ rows read when owner = actor
+ expose read { select id,owner,specimen; refIds owner,specimen; filter specimen.eq; sort id; budget { rows 20; depth 1; cost 500; deadline 2s } }
+ expose create { allow owner = actor and specimen.available = true; fields owner,specimen }
+ transition drop { from true; allow owner = actor; delete }
+ expose apply drop { target id; bulk maxRows 1 }
+}
+resource ConditionNote {
+ fields { id: Id; writer: Custodian; specimen: Specimen; detail: Text(1..200) }
+ rows read when specimen.available = true
+ expose read { select id,writer,specimen,detail; refIds writer,specimen; filter specimen.eq; sort id; budget { rows 20; depth 1; cost 500; deadline 2s } }
+ expose create { allow writer = actor and specimen.available = true; fields writer,specimen,detail }
+ transition revise { from true; allow writer = actor; patch detail }
+ transition discard { from true; allow writer = actor; delete }
+ expose apply revise { target id; bulk maxRows 1 }
+ expose apply discard { target id; bulk maxRows 1 }
+}
