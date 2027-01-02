@@ -110,12 +110,12 @@ for(const wire of ["decimal","safe"])test("ordinary owned selection and conditio
   const receiptSequence=()=>f.sql("SELECT last_value||'|'||is_called FROM ${S}.watch_mark_id_seq");
   const watchSeq=receiptSequence();
   const spoof=await client.bundle(watchAdd(id(2),id(12)),{key:"spoof-watch"});
-  assert.equal(spoof.ok,false);assert.equal(spoof.code,"WIRE.FORBIDDEN");observed.take();assert.deepEqual(pinState(f.sql),before);
-  await assert.rejects(api.add(id(13)),{code:"WIRE.FORBIDDEN"});assert.deepEqual(observed.take(),[writeEvent(watchAdd(id(1),id(13)),"watch-5")]);assert.deepEqual(pinState(f.sql),before);assert.equal(receiptSequence(),watchSeq);
+  assert.equal(spoof.ok,false);assert.equal(spoof.code,"WIRE.MISSING_TARGET");observed.take();assert.deepEqual(pinState(f.sql),before);
+  await assert.rejects(api.add(id(13)),{code:"WIRE.MISSING_TARGET"});assert.deepEqual(observed.take(),[writeEvent(watchAdd(id(1),id(13)),"watch-5")]);assert.deepEqual(pinState(f.sql),before);assert.equal(receiptSequence(),watchSeq);
   const noteSeq=()=>f.sql("SELECT last_value||'|'||is_called FROM ${S}.condition_note_id_seq");
   const noteBefore=noteSeq();
   for(const values of [[id(2),id(11), "Spoof"],[id(1),id(13),"Unavailable parent"]]){
-   const rejected=await client.bundle(noteAdd(...values),{key:"bad-note-"+values[1]});assert.equal(rejected.ok,false);assert.equal(rejected.code,"WIRE.FORBIDDEN");assert.deepEqual(pinState(f.sql),before);assert.equal(noteSeq(),noteBefore);observed.take();
+   const rejected=await client.bundle(noteAdd(...values),{key:"bad-note-"+values[1]});assert.equal(rejected.ok,false);assert.equal(rejected.code,"WIRE.MISSING_TARGET");assert.deepEqual(pinState(f.sql),before);assert.equal(noteSeq(),noteBefore);observed.take();
   }
   const note=await api.annotate(id(11),"Edge abrasion");
   assert.deepEqual(observed.take(),[writeEvent(noteAdd(id(1),id(11),"Edge abrasion"),"watch-6")]);
