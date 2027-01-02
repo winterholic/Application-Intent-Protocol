@@ -1925,6 +1925,7 @@ async fn execute_inner(rt: Arc<Runtime>, facts: Arc<Value>, wire: IdWire, lease:
         nested_authorizations: Vec::new(),
         effect_span_id: String::new(),
         refusal: Default::default(),
+        provider_retry: None,
     };
     // The wait `ctx.retryLater(reason, {afterMs})` asked for; the store bounds it.
     let mut retry_after_ms: Option<i64> = None;
@@ -2431,6 +2432,8 @@ struct Host {
     /// BIZ-03: the declared `appCode` and text of the last `WIRE.RULE_REFUSED` of a `ctx.apply`. Codes are `&'static str`, so the
     /// text waits here until `call` builds the `Reject` the worker reads.
     refusal: std::sync::Mutex<Option<(String, String)>>,
+    /// Set only after committing an acknowledged provider retry marker.
+    provider_retry: Option<Option<i64>>,
 }
 impl spike_v4_worker::JobHost for Host {
     fn call<'a>(
@@ -2442,6 +2445,7 @@ impl spike_v4_worker::JobHost for Host {
         Box::pin(async move {
             let started = std::time::Instant::now();
             self.effect_span_id = crate::otlp::random_span_id();
+            self.provider_retry = None;
             let result = self.dispatch(op, name, input).await;
             // A nested job step is exported as its own job span; every other managed effect becomes a child span of the active step.
             if op != "jobs" {
@@ -2450,6 +2454,11 @@ impl spike_v4_worker::JobHost for Host {
                 export_effect_span(&self.rt, &self.lease, span_id, op, declared.then_some(name), self.depth, result.as_ref().err().copied(), started);
             }
             result.map_err(|code| {
+                if code == "WIRE.RETRY_LATER" {
+                    if let Some(hint)=self.provider_retry.take() {
+                        return spike_v4_worker::provider_retry_reject(hint);
+                    }
+                }
                 let declared = (code == crate::rule_refusal::CODE).then(|| self.refusal.lock().ok().and_then(|mut slot| slot.take())).flatten();
                 match declared {
                     Some((app_code, message)) => Reject { code, msg: spike_v3_write::refusal::tagged(&app_code, &message) },
@@ -2487,6 +2496,12 @@ fn nested_worker_failure_is_retryable(operation: &Value, result: &std::result::R
 pub(crate) fn retryable_nested_journal_result(operation: &Value, result: &Value) -> bool {
     (pure_nested_operation(operation) && *result == json!({"code":"WIRE.WORKER_FAILED","retryablePure":true}))
         || (operation["kind"] == "job" && *result == json!({"code":"WIRE.WORKER_FAILED","retryableBeforeInvoke":true}))
+}
+
+/// Only an opted broker's trusted nested provider reply may use this new
+/// exact marker; default nested retry detection is unchanged.
+pub(crate) fn retryable_provider_child_journal_result(operation: &Value, result: &Value) -> bool {
+    operation["kind"] == "job" && operation["effect"] == "managed" && *result == json!({"code":"WIRE.RETRY_LATER","retryableProviderChild":true})
 }
 
 pub(crate) fn nested_retry_marker(operation: &Value, code: &str, failed_before_invoke: bool, prior_uncertain: bool) -> Option<Value> {
@@ -2709,8 +2724,10 @@ impl Host {
             let mut reopened_safe_failure = false;
             if state == "FAILED" {
                 let result = crate::relational_jobs::checked_effect_receipt(&state, row.try_get(2).map_err(|_| "WIRE.EFFECT_UNKNOWN")?)?;
-                if (op == "jobs" && retryable_nested_journal_result(&self.facts["operations"][name], &result))
-                    || (op == "http" && retryable_http_journal_result(&result, webhook, query))
+                if (op == "jobs" && (retryable_nested_journal_result(&self.facts["operations"][name], &result)
+                    || self.rt.broker.as_ref().is_some_and(|broker| broker.has_status_retries()) && retryable_provider_child_journal_result(&self.facts["operations"][name], &result)))
+                    || (op == "http" && (retryable_http_journal_result(&result, webhook, query)
+                        || self.rt.broker.as_ref().is_some_and(|broker| broker.permits_answered_retry_marker(name, &result))))
                 {
                     // The request digest was verified above. Reopen the same journal
                     // entry instead of deleting it and permitting a different input.
@@ -2902,16 +2919,17 @@ impl Host {
                 let _ = db.release().await;
                 // Err(Some(code)) is a certain not-sent (or safely resendable) outcome; Err(None) is unknown.
                 let provider_started = std::time::Instant::now();
+                let mut answered_retry = None;
                 let response: std::result::Result<Value, Option<&'static str>> = if let Some(url) = webhook {
                     // Stable across attempts, so the subscriber's dedupe on webhook-id absorbs a resend.
                     let id = format!("msg_{}", spike_v1_fixture::digest(&json!([self.lease.run_id.to_string(), effect_key])));
                     crate::relational_jobs::webhook_effect_outcome(broker.deliver_webhook(name, url, &input["input"], &id).await, &id)
                 } else {
                     let key = crate::relational_jobs::job_http_provider_key(&self.lease.run_id.to_string(), &effect_key);
-                    crate::relational_jobs::http_effect_outcome(
-                        broker.call_as(name, &input["input"], Some(&key), Some(&self.lease.owner)).await,
-                        query,
-                    )
+                    let response=broker.call_as(name, &input["input"], Some(&key), Some(&self.lease.owner)).await;
+                    answered_retry=response.as_ref().ok().and_then(|response| broker.answered_status_retry(name,response));
+                    if answered_retry.is_some() { Err(Some("WIRE.RETRY_LATER")) }
+                    else { crate::relational_jobs::http_effect_outcome(response,query) }
                 };
                 if let Some(otlp) = &self.rt.infrastructure.otlp_exporter {
                     // An unknown outcome is reported with the same code the effect span will carry.
@@ -2945,9 +2963,10 @@ impl Host {
                     }
                     Err(Some(code)) => {
                         // Keep the digest while allowing a known-safe repeat under the same key.
+                        let receipt=answered_retry.map_or_else(||json!({"code":code,"retryableHttp":true}),|retry|retry.marker());
                         let marked = tx.execute(
                             &format!("UPDATE {s}.aip_effects SET state='FAILED',result=$3 WHERE run_id=$1 AND effect_key=$2 AND request_digest=$4 AND state IN ('PENDING','UNKNOWN')"),
-                            &[&self.lease.run_id, &effect_key, &json!({"code":code,"retryableHttp":true}), &digest],
+                            &[&self.lease.run_id, &effect_key, &receipt, &digest],
                         )
                         .await
                         .map_err(db_error)?;
@@ -2956,6 +2975,7 @@ impl Host {
                         }
                         commit_active_effect(tx, &s, &self.lease).await?;
                         let _ = db.release().await;
+                        if let Some(retry)=answered_retry { self.provider_retry=Some(retry.after_ms()); }
                         return Err(code);
                     }
                     Err(None) => {
@@ -3014,6 +3034,7 @@ impl Host {
                     nested_authorizations,
                     effect_span_id: String::new(),
                     refusal: Default::default(),
+        provider_retry: None,
                 };
                 let parent = aip_execution::trace_context::current().unwrap_or_else(aip_execution::trace_context::TraceContext::generate);
                 let child_trace = parent.child(crate::otlp::random_span_id());
@@ -3060,6 +3081,10 @@ impl Host {
                         return Err(code);
                     }
                 }
+                let provider_retry=out.as_ref().err().and_then(spike_v4_worker::provider_retry_hint);
+                if provider_retry.is_some() && prior_nested_uncertain {
+                    return Err("WIRE.EFFECT_UNKNOWN");
+                }
                 let mut db = connect(&self.rt).await?;
                 let tx = db.transaction().await.map_err(db_error)?;
                 guard(&tx, &self.rt, &self.grant).await?;
@@ -3070,10 +3095,11 @@ impl Host {
                 }
                 // A pure child cannot perform managed effects. A fresh managed
                 // intent whose worker never started is also safe to retry.
-                let retry_marker = out
-                    .as_ref()
-                    .err()
-                    .and_then(|error| nested_retry_marker(&self.facts["operations"][name], error.code, failed_before_invoke, prior_nested_uncertain));
+                let retry_marker=if provider_retry.is_some() {
+                    Some(json!({"code":"WIRE.RETRY_LATER","retryableProviderChild":true}))
+                } else {
+                    out.as_ref().err().and_then(|error| nested_retry_marker(&self.facts["operations"][name], error.code, failed_before_invoke, prior_nested_uncertain))
+                };
                 if let Some(marker) = retry_marker {
                     let marked = tx
                         .execute(
@@ -3087,6 +3113,10 @@ impl Host {
                     }
                     commit_active_effect(tx, &s, &self.lease).await?;
                     let _ = db.release().await;
+                    if let Some(hint)=provider_retry {
+                        self.provider_retry=Some(hint);
+                        return Err("WIRE.RETRY_LATER");
+                    }
                     return Err("WIRE.WORKER_FAILED");
                 }
                 let (state, value) = match &out {
@@ -4437,3 +4467,7 @@ mod retention_tests {
 #[cfg(test)]
 #[path = "durable/schedule_catchup_tests.rs"]
 mod schedule_catchup_tests;
+
+#[cfg(test)]
+#[path = "durable/status_retry_tests.rs"]
+mod status_retry_tests;

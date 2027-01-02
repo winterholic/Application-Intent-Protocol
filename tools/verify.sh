@@ -148,10 +148,13 @@ done
 # and refuses a different rustc (a newer stable has added clippy lints that failed a SHA which had passed).
 aip_verify_stage "pinned Rust toolchain"
 bash scripts/rust-toolchain.sh check
-if ! command -v mypy >/dev/null 2>&1 && ! command -v uv >/dev/null 2>&1; then
-  printf 'Install mypy 2.4.0 or uv for Python binding verification.\n' >&2
-  exit 1
-fi
+aip_verify_stage "pinned Python typecheck tool selection"
+python3 scripts/python_typecheck_tools.py check
+# The checker environment and the Python running analysis/schema tools need
+# not be the same. Do not search for another interpreter if the selected one fails.
+tooling_python="${AIP_TOOLING_PYTHON-python3}"
+aip_verify_stage "analysis Python jsonschema dependency"
+"$tooling_python" scripts/python_typecheck_tools.py analysis
 if [[ ! -x spikes/spike-0-ts/node_modules/.bin/tsc ]]; then
   printf 'Install the historical test toolchain: npm ci --prefix spikes/spike-0-ts\n' >&2
   exit 1
@@ -327,15 +330,17 @@ node --test \
   product/tests/fixtures/ordinary-receipt-ledger/review-envelope.test.mjs \
   product/tests/final17-t1-probes.test.mjs
 aip_verify_stage "Python SDK, release and product regression"
-python3 -W error::ResourceWarning -m unittest product.tests.google_storage_provider_test product.tests.password_auth_test product.tests.python_sdk_test "\${portable_python_sdk_tests[@]:1}" product.tests.python_sdk_read_rows_test product.tests.public_declarations_schema_test product.tests.dedicated_db_test product.tests.test_facereview_ui_browser_evidence product.tests.test_facereview_write_deployments product.tests.test_facereview_e2e_suites product.tests.test_rust_lint_gate product.tests.test_release_candidate_required
+python3 -W error::ResourceWarning -m unittest product.tests.google_storage_provider_test product.tests.password_auth_test product.tests.python_sdk_test "\${portable_python_sdk_tests[@]:1}" product.tests.python_sdk_read_rows_test product.tests.dedicated_db_test product.tests.test_facereview_ui_browser_evidence product.tests.test_facereview_write_deployments product.tests.test_facereview_e2e_suites product.tests.test_rust_lint_gate product.tests.test_release_candidate_required
+aip_verify_stage "Python public declarations schema regression"
+"$tooling_python" -W error::ResourceWarning -m unittest product.tests.public_declarations_schema_test
 aip_verify_stage "feature catalog document is current (DX-01)"
 python3 tools/feature_catalog_doc.py
 # Repository tooling tests that no gate ran before (F-05): FaceReview/Infisical inventories and the storage evidence finisher.
 aip_verify_stage "repository tool regressions"
-python3 -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py'
+"$tooling_python" -W error::ResourceWarning -m unittest discover -s tools -p 'test_*.py'
 aip_verify_stage "repository script regressions"
 # The product CLI is built above, so a missing CLI must fail the real-CLI projection tests, not skip them.
-AIP_REQUIRE_REAL_CLI=1 python3 -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'
+AIP_REQUIRE_REAL_CLI=1 "$tooling_python" -W error::ResourceWarning -m unittest discover -s scripts -p 'test_*.py'
 
 # Test feature combinations can replace target/debug/aip; rebuild the product last.
 aip_verify_stage "final product CLI build"

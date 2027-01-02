@@ -10,6 +10,9 @@ import { parseUniqueJsonInput } from "./app-manifest.mjs";
 
 const VERSION = "aip-author-kit/1";
 const REQUEST_VERSION = "aip-author-kit-requests/1";
+const REPAIR_VERSION = "aip-author-kit-repair-guide/1";
+const MAX_REPAIR_RECORDS = 256;
+const MAX_REPAIR_CODES = 32;
 const MAX_INPUT = 1024 * 1024;
 const MAX_REPORT = 16 * 1024 * 1024;
 const WIRES = {decimal:"decimal-string-v13",safe:"safe-number-v13"};
@@ -37,7 +40,7 @@ class KitError extends Error {
 const fail = (code, stage, message) => { throw new KitError(code,stage,message); };
 
 function usage() {
-  return "Usage: node product/tools/author-kit.mjs DEFINITION --out NEW_DIRECTORY [--wire decimal|safe] [--helpers aggregate,write,compose,window] [--requests CASES.json] [--aip PATH] [--sdk-import NPM_PACKAGE]";
+  return "Usage: node product/tools/author-kit.mjs DEFINITION --out NEW_DIRECTORY [--wire decimal|safe] [--helpers aggregate,write,compose,window] [--requests CASES.json] [--aip PATH] [--sdk-import NPM_PACKAGE] [--repair-guide]";
 }
 
 function parseArgs(args) {
@@ -45,8 +48,13 @@ function parseArgs(args) {
   const options = {definition:resolve(args[0]),wire:"decimal",helpers:[],binary:process.env.AIP_BIN || "aip"};
   const used = new Set();
   const flags = new Set(["--out","--wire","--helpers","--requests","--aip","--sdk-import"]);
-  for (let i=1;i<args.length;i+=2) {
-    const flag=args[i], value=args[i+1];
+  for (let i=1;i<args.length;) {
+    const flag=args[i++];
+    if (flag==="--repair-guide") {
+      if (used.has(flag)) fail("BAD_ARGS","arguments",usage());
+      used.add(flag); options.repairGuide=true; continue;
+    }
+    const value=args[i++];
     if (!flags.has(flag) || used.has(flag) || typeof value !== "string" || !value.trim() || value.startsWith("--")) fail("BAD_ARGS","arguments",usage());
     used.add(flag);
     if (flag==="--out") options.out=resolve(value);
@@ -111,7 +119,7 @@ function requestCases(path) {
   });
 }
 
-function compiler(binary, args, stage, input) {
+function compiler(binary, args, stage, input, noteRefusal) {
   const result=spawnSync(binary,["service",...args],{env,cwd:process.cwd(),input,timeout:90_000,maxBuffer:MAX_REPORT});
   if (result.error || result.signal || result.status!==0) {
     let refusal;
@@ -119,12 +127,95 @@ function compiler(binary, args, stage, input) {
     // Never echo subprocess output, source text, request data or unknown errors.
     // Author can run the existing exact CLI stage for full local diagnostics.
     const knownCode=code(refusal?.code)?refusal.code:"COMMAND_FAILED";
+    if (noteRefusal) noteRefusal(stage,knownCode,refusal);
     fail(knownCode,stage,"Local compiler command failed; run its existing CLI stage for detailed diagnostics");
   }
   if (result.stderr.length) fail("COMMAND_OUTPUT",stage,"Unexpected compiler stderr");
   const report=parseJson(result.stdout,stage);
   if (!object(report) || report.ok!==true) fail("COMMAND_OUTPUT",stage,"Compiler did not return a successful object report");
   return {report,bytes:result.stdout};
+}
+
+// Only compiler-issued codes and numeric source positions are carried from
+// a failure. Never retain refusal messages, help, reason, scope, input or raw
+// stderr. Explanations are exact matching entries of the selected compiler's
+// existing static registry, not generated repair text or retry authorization.
+function repairProjection(binary, checkSource) {
+  const records=[];
+  let truncated=false, malformed=false;
+  const position=value=>Number.isSafeInteger(value) && value>0 && value<=0x7fffffff;
+  const record=(stage,kind,key,item)=>{
+    if (!code(key)) { malformed=true; return; }
+    if (records.length>=MAX_REPAIR_RECORDS) { truncated=true; return; }
+    const row={stage,kind,code:key};
+    if (kind==="definition-error" && typeof item?.located!=="boolean") malformed=true;
+    const hasPosition=item?.line!==undefined || item?.column!==undefined;
+    if (item?.located!==false && position(item?.line) && position(item?.column)) {
+      row.line=item.line; row.column=item.column;
+    } else if (item?.located===true || (kind==="advisory" && hasPosition)) {
+      malformed=true;
+    }
+    records.push(row);
+  };
+  const capture=(stage,kind,items)=>{
+    if (!Array.isArray(items) || (kind==="definition-error" && items.length===0)) {
+      malformed=true; return;
+    }
+    for (const item of items) {
+      if (records.length>=MAX_REPAIR_RECORDS) { truncated=true; break; }
+      if (object(item)) record(stage,kind,item.code,item);
+      else malformed=true;
+    }
+  };
+  const refusal=(stage,key,body)=>{
+    record(stage,"refusal",key);
+    if (body?.code==="DEF.INVALID_DEFINITION") capture(stage,"definition-error",body.diagnostics);
+  };
+  const advisory=(stage,body)=>capture(stage,"advisory",body.advisories);
+  const registryEntry=key=>{
+    // The CLI accepts some old aliases. Do not silently reinterpret the
+    // observed code or borrow another area's advice.
+    const result=spawnSync(binary,["explain-code",key,"--json"],{
+      env,cwd:process.cwd(),timeout:5_000,killSignal:"SIGKILL",maxBuffer:64*1024,
+    });
+    if (result.error || result.signal || result.status!==0 || result.stderr.length) return {code:key,status:"unavailable"};
+    let entry;
+    try { entry=parseUniqueJsonInput(result.stdout).value; } catch { return {code:key,status:"unavailable"}; }
+    if (!object(entry) || entry.code!==key || Object.hasOwn(entry,"renamedFrom") ||
+        !["def","wire","client","operator"].includes(entry.area) || typeof entry.explain!=="string" || typeof entry.fix!=="string") {
+      return {code:key,status:"unavailable"};
+    }
+    // Explicit projection of existing static registry fields. No example,
+    // arbitrary JSON, application-specific messages or unknown metadata.
+    const guidance={code:entry.code,area:entry.area,explain:entry.explain,fix:entry.fix};
+    for (const field of ["kind","title","class","retry"]) {
+      if (typeof entry[field]==="string") guidance[field]=entry[field];
+    }
+    return {code:key,status:"registered",guidance};
+  };
+  const finish=errors=>{
+    // Include kit-level errors (e.g. output/contract mismatch) even when the
+    // compiler did not issue a refusal. The registry never invents advice.
+    for (const error of errors) {
+      if (!records.some(row=>row.stage===error.stage && row.kind==="refusal" && row.code===error.code)) record(error.stage,"refusal",error.code);
+    }
+    const keys=[...new Set(records.map(row=>row.code))].sort();
+    if (keys.length>MAX_REPAIR_CODES) truncated=true;
+    const entries=[];
+    const deadline=performance.now()+30_000;
+    for (const key of keys) {
+      if (entries.length>=MAX_REPAIR_CODES || performance.now()>=deadline) { truncated=true; break; }
+      checkSource("repair-guide");
+      entries.push(registryEntry(key));
+      checkSource("repair-guide");
+    }
+    return {
+      version:REPAIR_VERSION,scope:"local-definition",complete:!truncated && !malformed && entries.every(entry=>entry.status==="registered"),
+      truncated,malformed,executed:false,authorizationChecked:false,deploymentChecked:false,adapterChecked:false,
+      registryGuidanceOnly:true,records,entries,
+    };
+  };
+  return {refusal,advisory,finish};
 }
 
 function buildAuthorKit(options) {
@@ -147,9 +238,10 @@ function buildAuthorKit(options) {
     writeFileSync(join(options.out,path),bytes,{flag:"wx"});
     index.artifacts.push({path,kind,bytes:bytes.length,sha256:hash(bytes)});
   };
+  const repair=options.repairGuide?repairProjection(options.binary,checkSource):null;
   const run=(stage,args,input)=>{
     checkSource(stage);
-    const result=compiler(options.binary,args,stage,input);
+    const result=compiler(options.binary,args,stage,input,repair?.refusal);
     checkSource(stage);
     return result;
   };
@@ -169,6 +261,7 @@ function buildAuthorKit(options) {
   try {
     const check=report("check",["check",options.definition],r=>expect(digest(r.executionDigest),"check"));
     index.executionDigest=check.executionDigest;
+    repair?.advisory("check",check);
     const catalog=report("catalog",["catalog",options.definition,...common],r=>expect(
       r.executionDigest===index.executionDigest && r.idWire===index.idWire && digest(r.contractFingerprint) &&
       digest(r.readOnlyContractFingerprint) && r.availabilityScope==="declared-only" && r.deploymentChecked===false,"catalog"));
@@ -241,6 +334,18 @@ function buildAuthorKit(options) {
     if (!(error instanceof KitError)) throw error;
     index.errors.push({stage:error.stage,code:error.code});
   }
+  if (repair) {
+    try {
+      const guide=repair.finish(index.errors);
+      checkSource("repair-guide");
+      add("repair-guide.json",Buffer.from(JSON.stringify(guide,null,2)+"\n"),"repair-guide");
+      index.repairGuide={path:"repair-guide.json",complete:guide.complete};
+    } catch(error) {
+      if (!(error instanceof KitError)) throw error;
+      index.errors.push({stage:error.stage,code:error.code});
+      index.ok=false;
+    }
+  }
   // A generated file may exist after a failed stage, but only indexed,
   // hash-pinned artifacts are endorsed by this kit. Never overwrite inputs or
   // report a partial directory as complete.
@@ -253,6 +358,7 @@ function buildAuthorKit(options) {
     "Selected request sidecars import the colocated full binding; use the generated typed request forms rather than copying metadata into app code.",
     "Request reports certify only the existing offline compiler checks. Input files are not copied. No DB, deployment, provider, authority or actual cost was checked.",
     "For failed stages or deeper diagnostics, run the existing aip service command documented in product/DEVELOPER-WORKFLOW.md.",
+    ...(options.repairGuide?["repair-guide.json (when indexed) groups observed codes and source positions with the selected compiler's static registry guidance. It never approves retry or applies a repair."]:[]),
     "",""
   ].join("\n")),"author-guide");
   writeFileSync(join(options.out,"index.json"),JSON.stringify(index,null,2)+"\n",{flag:"wx"});

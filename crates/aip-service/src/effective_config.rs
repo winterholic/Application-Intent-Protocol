@@ -219,6 +219,26 @@ fn report(config: &Config, original: &str) -> Result<Value, Value> {
             "job_pool_mode": entry(json!(if config.job_pools.is_some() { "explicit-pools" } else { "all-queues" }), "derived")
         }
     });
+    if let Some(workers)=config.workers.as_ref() {
+        let mut retries=Vec::new();
+        let mut has_policy=false;
+        for (index,integration) in workers.integrations.iter().enumerate() {
+            if let Some(retry)=integration.retry.as_ref() {
+                has_policy=true;
+                let policy=retry.runtime().map_err(|message| super::error("INTEGRATION_CONFIG",message))?;
+                let raw_retry=raw.get("workers").and_then(|w|w.get("integrations")).and_then(|v|v.get(index)).and_then(|v|v.get("retry"));
+                retries.push(json!({
+                    "index":index,
+                    "statuses":policy.statuses().iter().map(|status|entry(json!(status),"explicit")).collect::<Vec<_>>(),
+                    "honor_retry_after":entry(json!(policy.honor_retry_after()),source(raw_retry.and_then(|v|v.get("honor_retry_after"))))
+                }));
+            } else {
+                // Preserve actual array position without revealing the endpoint name.
+                retries.push(json!({"index":index}));
+            }
+        }
+        if has_policy { report["integrationRetryPolicies"]=json!(retries); }
+    }
     if let Some(budgets) = workload_budgets::report(config, &raw) {
         report["workloadBudgets"] = budgets;
     }

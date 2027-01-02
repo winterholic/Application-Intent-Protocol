@@ -1,16 +1,17 @@
 // Actual local CLI generates declaration-only Worker author contracts.
-// No DB/worker process, package install or provider invocation in this lane.
+// No DB/worker process or provider invocation in this lane. The shared checker
+// may use the existing explicitly pinned uv fallback when direct mypy is absent.
 import assert from "node:assert/strict";
 import {spawn,spawnSync} from "node:child_process";
 import {chmodSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,readlinkSync,lstatSync,rmSync,statSync,symlinkSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {after,test} from "node:test";
+import {resolvePythonCheckers} from "../test-support/python-checkers.mjs";
 const root=resolve(import.meta.dirname,"../..");
 const binary=process.env.AIP_BIN??join(root,"target/debug/aip");
 const tsc=process.env.AIP_TSC??join(root,"product/sdk-toolchain/node_modules/.bin/tsc");
-const mypy=process.env.AIP_MYPY??"mypy";
-const pyright=process.env.AIP_PYRIGHT??(spawnSync("pyright",["--version"],{encoding:"utf8"}).status===0?"pyright":undefined);
+const {mypy,pyright}=resolvePythonCheckers(root);
 const temp=mkdtempSync(join(tmpdir(),"aip-worker-author-"));
 after(()=>rmSync(temp,{recursive:true,force:true}));
 const orders=join(root,"product/tests/fixtures/expr-apps/orders/orders.target-b.aip");
@@ -27,7 +28,8 @@ const sourceDir=join(temp,"source");
 mkdirSync(sourceDir,{mode:0o700});
 const flow=join(sourceDir,"flow.aip");writeFileSync(flow,flowDefinition);
 function run(program,args,cwd=root){
- const r=spawnSync(program,args,{cwd,encoding:"utf8",maxBuffer:8<<20,timeout:120000});
+ const [executable,...prefix]=Array.isArray(program)?program:[program];
+ const r=spawnSync(executable,[...prefix,...args],{cwd,encoding:"utf8",maxBuffer:8<<20,timeout:120000});
  assert.equal(r.error,undefined,program+": "+r.error);return r;
 }
 function success(r){assert.equal(r.status,0,r.stdout+"\n"+r.stderr);return r.stdout;}

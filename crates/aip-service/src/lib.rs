@@ -1374,6 +1374,24 @@ fn default_redis_in_flight() -> u32 {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct IntegrationRetryConfig {
+    pub statuses: Vec<u16>,
+    #[serde(default)]
+    pub honor_retry_after: bool,
+}
+
+impl IntegrationRetryConfig {
+    pub(crate) fn runtime(&self) -> Result<aip_execution::integrations::StatusRetryPolicy, &'static str> {
+        aip_execution::integrations::StatusRetryPolicy::new(self.statuses.clone(), self.honor_retry_after)
+    }
+}
+
+fn non_null_integration_retry<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<IntegrationRetryConfig>, D::Error> {
+    IntegrationRetryConfig::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct IntegrationConfig {
     pub name: String,
     pub url: String,
@@ -1418,6 +1436,9 @@ pub struct IntegrationConfig {
     /// `aip service jobs effects settle --lookup`; the server never calls it on its own and never resends because of it.
     #[serde(default)]
     pub status_lookup: Option<StatusLookupConfig>,
+    /// Explicit provider-idempotency declaration for selected answered statuses of a fixed managed HTTP effect.
+    #[serde(default, deserialize_with = "non_null_integration_retry")]
+    pub retry: Option<IntegrationRetryConfig>,
     /// Makes this a streaming endpoint: an `operation stream` with `access http.<name>` reads the provider's response frame by frame
     /// (`ctx.http.stream`). `timeout_ms` bounds connecting and the response headers, `stream.timeout_ms` the whole response, and
     /// `max_response_bytes` all frame bytes together (up to 64 MiB for a stream). A streaming endpoint cannot be called as a fixed one.
@@ -1978,6 +1999,14 @@ fn integration_shape_problem(item: &IntegrationConfig) -> Option<String> {
             return Some(format!("'{name}': stream endpoint는 query_params·secret_query_env·status_lookup을 쓸 수 없음"));
         }
     }
+    if let Some(retry) = &item.retry {
+        if item.stream.is_some() || !item.query_params.is_empty() || item.secret_query_env.is_some() {
+            return Some(format!("'{name}': retry is only for fixed non-query managed HTTP effects"));
+        }
+        if let Err(problem)=retry.runtime() {
+            return Some(format!("'{name}': {problem}"));
+        }
+    }
     if item.dns_refresh_seconds > 86_400 {
         return Some(format!("'{name}': dns_refresh_seconds는 0(끔) 또는 1~86400이어야 함(받은 값 {})", item.dns_refresh_seconds));
     }
@@ -2296,6 +2325,10 @@ async fn build_broker_with_webhooks(
         .collect::<Vec<_>>();
     let broker =
         broker.with_secret_sources(live).map_err(|_| error("INTEGRATION_CONFIG", "외부 연동 설정 검증 실패: secret 갱신 소스를 연결하지 못함"))?;
+    let status_retries = configs.iter().filter_map(|config| config.retry.as_ref().map(|retry| {
+        retry.runtime().map(|policy| (config.name.clone(), policy))
+    })).collect::<Result<Vec<_>,_>>().map_err(|message| error("INTEGRATION_CONFIG", message))?;
+    let broker = broker.with_status_retries(status_retries).map_err(|_| error("INTEGRATION_CONFIG", "retry requires a distinct fixed non-query integration"))?;
     let broker = Arc::new(broker);
     // One periodic re-resolution per hostname endpoint. The system resolver's answers pass the same vetting as startup.
     let resolver: Arc<dyn aip_execution::integrations::Resolver> = Arc::new(aip_execution::integrations::SystemResolver);
@@ -4608,6 +4641,34 @@ mod managed_config_tests {
     }
 
     #[tokio::test]
+    async fn configured_answered_status_retry_is_strict_and_fences_only_opted_policy() {
+        let base=|extra: Value| {
+            let mut value=json!({"name":"fixed","url":"http://127.0.0.1:9","method":"POST","timeout_ms":1000,"max_request_bytes":1024,"max_response_bytes":1024,"allow_loopback":true,"dns_refresh_seconds":0});
+            value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value::<IntegrationConfig>(value)
+        };
+        let old=base(json!({})).unwrap();
+        let selected=base(json!({"retry":{"statuses":[503,429],"honor_retry_after":true}})).unwrap();
+        let reordered=base(json!({"retry":{"statuses":[429,503],"honor_retry_after":true}})).unwrap();
+        let different=base(json!({"retry":{"statuses":[429]}})).unwrap();
+        let old_broker=build_broker(&[old]).await.unwrap().unwrap();
+        let broker=build_broker(&[selected]).await.unwrap().unwrap();
+        let reordered=build_broker(&[reordered]).await.unwrap().unwrap();
+        let different=build_broker(&[different]).await.unwrap().unwrap();
+        assert_ne!(old_broker.fingerprint(),broker.fingerprint());
+        assert_eq!(broker.fingerprint(),reordered.fingerprint());
+        assert_ne!(broker.fingerprint(),different.fingerprint());
+        for retry in [json!(null),json!({"statuses":[429],"honor_retry_after":null}),json!({"statuses":[429],"extra":true})] {
+            assert!(base(json!({"retry":retry})).is_err());
+        }
+        for retry in [json!({"statuses":[]}),json!({"statuses":[429,429]}),json!({"statuses":[200]})] {
+            assert!(integration_shape_problem(&base(json!({"retry":retry})).unwrap()).is_some());
+        }
+        assert!(integration_shape_problem(&base(json!({"method":"GET","query_params":["q"],"retry":{"statuses":[429]}})).unwrap()).is_some());
+        assert!(integration_shape_problem(&base(json!({"retry":{"statuses":[429]},"stream":{"format":"sse","max_frame_bytes":1024,"max_frames":2,"timeout_ms":2000}})).unwrap()).is_some());
+    }
+
+    #[tokio::test]
     async fn outbound_rate_limits_are_validated_and_reach_the_broker_without_changing_its_fingerprint() {
         let base = |extra: Value| -> IntegrationConfig {
             let mut config = json!({"name":"crm","url":"http://127.0.0.1:9/hook","method":"POST","timeout_ms":1000,"max_request_bytes":1024,
@@ -4670,6 +4731,7 @@ mod managed_config_tests {
             secret_query_env: None,
             dns_refresh_seconds: 300,
             status_lookup: None,
+            retry: None,
             stream: None,
         };
         let mut slow_refresh = item("crm", 1000);
@@ -4741,6 +4803,7 @@ mod managed_config_tests {
             secret_query_env: None,
             dns_refresh_seconds: 300,
             status_lookup: None,
+            retry: None,
             stream: format.map(|format| IntegrationStreamConfig { format, max_frame_bytes: 4096, max_frames: 1000, timeout_ms: 60_000 }),
         };
         let model = |name: &str, integration: &str| ModelServiceConfig {
@@ -4807,6 +4870,7 @@ mod managed_config_tests {
             secret_query_env: None,
             dns_refresh_seconds: 300,
             status_lookup: None,
+            retry: None,
             stream: Some(IntegrationStreamConfig {
                 format: IntegrationStreamFormat::Sse,
                 max_frame_bytes: frame_bytes,
