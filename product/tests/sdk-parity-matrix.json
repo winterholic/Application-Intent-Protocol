@@ -25,7 +25,7 @@
     { "id": "tenant", "area": "authorization", "ts": ["export:withTenant"], "python": ["option:tenant"], "status": "wire-parity", "scenarios": ["tenant"], "note": "x-aip-tenant goes to exactly /read, /apply, /status, /extension and /operation in both" },
     { "id": "declarations", "area": "contract", "ts": ["export:fetchDeclarations", "export:validateDeclarations", "export:DECLARATIONS_VERSION"], "python": ["client.declarations", "export:validate_declarations", "export:DECLARATIONS_VERSION"], "status": "tested", "proof": [
       { "file": "product/tests/public-declarations-parity.test.mjs", "contains": "declarations" },
-      { "file": "spikes/spike-v6-transport/client/declarations.test.ts", "contains": "validateDeclarations" },
+      { "file": "product/tests/sdk-source/declarations.test.ts", "contains": "validateDeclarations" },
       { "file": "product/tests/python_sdk_declarations_test.py", "contains": "declarations" } ] },
     { "id": "discovery", "area": "contract", "ts": [], "python": ["client.discover", "client.contract_fingerprint"], "status": "idiom", "reason": "TypeScript receives the contract, operation catalog and descriptors in the generated binding; the dynamic Python client may fetch /capabilities once (the single sanctioned wire difference, asserted by the wire test) and pins the fingerprint it adopts." },
     { "id": "protocol-check", "area": "contract", "ts": ["export:protocolWarning"], "python": ["export:AipProtocolWarning"], "status": "tested", "proof": [
@@ -39,9 +39,9 @@
       { "file": "spikes/spike-v5-sdk/tests/grouped_report_codegen.rs", "contains": "report_" },
       { "file": "spikes/spike-v5-sdk/tests/window_codegen.rs", "contains": "window" } ] },
     { "id": "read-subscribe", "area": "read", "ts": ["client.subscribeRead", "client.subscribeReadWebSocket"], "python": ["client.subscribe_read", "client.subscribe_read_websocket"], "status": "tested", "proof": [
-      { "file": "spikes/spike-v6-transport/client/read-sse-refusal.test.ts", "contains": "subscribeRead" },
+      { "file": "product/tests/sdk-source/read-sse-refusal.test.ts", "contains": "subscribeRead" },
       { "file": "product/tests/python_sdk_read_sse_test.py", "contains": "subscribe_read" },
-      { "file": "spikes/spike-v6-transport/client/query-websocket.test.ts", "contains": "subscribeReadWebSocket" },
+      { "file": "product/tests/sdk-source/query-websocket.test.ts", "contains": "subscribeReadWebSocket" },
       { "file": "product/tests/python_sdk_read_ws_test.py", "contains": "subscribe_read_websocket" } ] },
     { "id": "read-cache", "area": "read", "ts": ["client.cache", "client.cache.size"], "python": [], "status": "ts-only", "reason": "The TypeScript client keeps a tag-invalidated read cache for browser UIs (DD-11). The Python SDK targets backends, batches and agents and deliberately never caches a read; every Python read reaches the server." },
     { "id": "read-extension", "area": "read", "ts": ["client.extension"], "python": ["client.extension"], "status": "wire-parity", "scenarios": ["extension"] },
@@ -66,7 +66,7 @@
     { "id": "oauth", "area": "oauth", "ts": ["client.oauth", "client.oauth.begin", "client.oauth.complete", "client.oauth.status", "client.oauth.unlink"], "python": ["client.oauth", "client.oauth.begin", "client.oauth.complete", "client.oauth.status", "client.oauth.unlink"], "status": "wire-parity", "scenarios": ["oauth"] },
     { "id": "events", "area": "events", "ts": ["client.events", "client.events.head", "client.events.read", "client.events.watch"], "python": ["client.events", "client.events.head", "client.events.read", "client.events.watch"], "status": "wire-parity", "scenarios": ["events"], "note": "watch() is polling in both and is covered by each SDK's own test" },
     { "id": "events-websocket", "area": "events", "ts": ["export:connectEventWebSocket", "export:consumeEventWebSocket"], "python": ["client.events.consume_websocket", "export:EventReconnectPolicy", "export:EventResumeError", "export:ReadWebSocketAdapter", "export:ReadWebSocketFactory"], "status": "tested", "proof": [
-      { "file": "spikes/spike-v6-transport/client/websocket.test.ts", "contains": "consumeEventWebSocket" },
+      { "file": "product/tests/sdk-source/websocket.test.ts", "contains": "consumeEventWebSocket" },
       { "file": "product/tests/python_sdk_event_ws_test.py", "contains": "consume_websocket" } ] },
     { "id": "privacy", "area": "privacy", "ts": ["client.privacy", "client.privacy.verify", "client.privacy.verify.start", "client.privacy.verify.confirm", "client.privacy.verify.status", "client.privacy.consent", "client.privacy.consent.give", "client.privacy.consent.withdraw", "client.privacy.consent.list", "client.privacy.exportData", "client.privacy.getExport", "client.privacy.erase", "client.privacy.eraseStatus", "export:createPrivacyClient"], "python": ["client.privacy", "client.privacy.verify_start", "client.privacy.verify_confirm", "client.privacy.verify_status", "client.privacy.consent_give", "client.privacy.consent_withdraw", "client.privacy.consents", "client.privacy.export_data", "client.privacy.get_export", "client.privacy.erase", "client.privacy.erase_status"], "status": "wire-parity", "scenarios": ["privacy"], "note": "Python privacy results use snake_case keys (expires_in_secs, expires_at); the wire is identical. createPrivacyClient is the standalone TypeScript factory behind client.privacy." },
     { "id": "rag", "area": "rag", "ts": ["client.rag", "client.rag.search", "client.rag.answer", "client.rag.index", "client.rag.delete", "export:createRagClient"], "python": ["client.rag", "client.rag.search", "client.rag.answer", "client.rag.index", "client.rag.delete"], "status": "wire-parity", "scenarios": ["rag"] },

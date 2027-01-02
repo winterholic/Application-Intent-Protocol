@@ -7,14 +7,14 @@ cd "$(dirname "$0")/.."
 # AIP binary, npm installation, credentials, database or network service.
 # Keep one source of truth for the portable subset and the full manual gate.
 portable_node_tests=(
-  spikes/spike-v6-transport/client/wire-json.test.ts
+  product/tests/sdk-source/wire-json.test.ts
   product/tests/sdk-relocation.test.mjs
   product/tests/service-process.test.mjs
   product/tests/verification-args.test.mjs
   product/tests/smoke-options.test.mjs
   product/tests/upgrade-drill.test.mjs
-  spikes/spike-v6-transport/client/json-validation.test.ts
-  spikes/spike-v6-transport/client/websocket.test.ts
+  product/tests/sdk-source/json-validation.test.ts
+  product/tests/sdk-source/websocket.test.ts
   spikes/spike-v5-sdk/sdk/cache.test.ts
   spikes/spike-v5-sdk/sdk/lifetime.test.ts
   product/tests/fixtures/expr-apps/lib/results.test.mjs
@@ -35,19 +35,19 @@ portable_node_tests=(
   product/tests/declarations-contract-parity.test.mjs
   product/tests/session-lifecycle.test.mjs
   spikes/spike-v6-transport/client/aggregate.test.ts
-  spikes/spike-v6-transport/client/grouped-report.test.ts
-  spikes/spike-v6-transport/client/window.test.ts
+  product/tests/sdk-source/grouped-report.test.ts
+  product/tests/sdk-source/window.test.ts
   spikes/spike-v6-transport/client/hardening.test.ts
-  spikes/spike-v6-transport/client/request-id.test.ts
+  product/tests/sdk-source/request-id.test.ts
   spikes/spike-v6-transport/client/session.test.ts
   spikes/spike-v6-transport/client/job-cache.test.ts
   spikes/spike-v6-transport/client/recovery.test.ts
-  spikes/spike-v6-transport/client/read-sse-refusal.test.ts
-  spikes/spike-v6-transport/client/query-websocket.test.ts
-  spikes/spike-v6-transport/client/operation-stream.test.ts
-  spikes/spike-v6-transport/client/scalar-validation.test.ts
-  spikes/spike-v6-transport/client/traverse-many.test.ts
-  spikes/spike-v6-transport/client/status-wait.test.ts
+  product/tests/sdk-source/read-sse-refusal.test.ts
+  product/tests/sdk-source/query-websocket.test.ts
+  product/tests/sdk-source/operation-stream.test.ts
+  product/tests/sdk-source/scalar-validation.test.ts
+  product/tests/sdk-source/traverse-many.test.ts
+  product/tests/sdk-source/status-wait.test.ts
   spikes/spike-v6-transport/client/unsettled-codes.test.ts
   product/tests/sdk-parity-matrix.test.mjs
   product/tests/sdk-parity-wire.test.mjs
@@ -55,11 +55,11 @@ portable_node_tests=(
   product/tests/sdk-accounts-parity.test.mjs
   product/tests/sdk-accounts-types.test.mjs
   spikes/spike-v6-transport/client/jobs.test.ts
-  spikes/spike-v6-transport/client/privacy.test.ts
-  spikes/spike-v6-transport/client/rag.test.ts
-  spikes/spike-v6-transport/client/infrastructure.test.ts
-  spikes/spike-v6-transport/client/declarations.test.ts
-  spikes/spike-v6-transport/client/operations.test.ts
+  product/tests/sdk-source/privacy.test.ts
+  product/tests/sdk-source/rag.test.ts
+  product/tests/sdk-source/infrastructure.test.ts
+  product/tests/sdk-source/declarations.test.ts
+  product/tests/sdk-source/operations.test.ts
 )
 # The base SDK test module also contains generated-binding/package tests.
 # Select its portable class here; the full gate still runs the entire module.

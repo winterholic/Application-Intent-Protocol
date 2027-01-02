@@ -54,20 +54,20 @@ if [[ "$mode" != sdk ]]; then
 fi
 if [[ "$mode" != compile ]]; then
   stage 'TypeScript transport unit contracts' node --experimental-strip-types --test \
-    spikes/spike-v6-transport/client/json-validation.test.ts \
+    product/tests/sdk-source/json-validation.test.ts \
     spikes/spike-v6-transport/client/session.test.ts \
     spikes/spike-v6-transport/client/recovery.test.ts \
-    spikes/spike-v6-transport/client/operations.test.ts \
-    spikes/spike-v6-transport/client/operation-stream.test.ts \
+    product/tests/sdk-source/operations.test.ts \
+    product/tests/sdk-source/operation-stream.test.ts \
     spikes/spike-v6-transport/client/jobs.test.ts \
-    spikes/spike-v6-transport/client/infrastructure.test.ts \
-    spikes/spike-v6-transport/client/rag.test.ts \
-    spikes/spike-v6-transport/client/scalar-validation.test.ts \
+    product/tests/sdk-source/infrastructure.test.ts \
+    product/tests/sdk-source/rag.test.ts \
+    product/tests/sdk-source/scalar-validation.test.ts \
     spikes/spike-v6-transport/client/aggregate.test.ts \
     spikes/spike-v6-transport/client/job-cache.test.ts \
-    spikes/spike-v6-transport/client/websocket.test.ts \
+    product/tests/sdk-source/websocket.test.ts \
     spikes/spike-v6-transport/client/hardening.test.ts \
-    spikes/spike-v6-transport/client/request-id.test.ts \
+    product/tests/sdk-source/request-id.test.ts \
     spikes/spike-v6-transport/client/unsettled-codes.test.ts \
     spikes/spike-v6-transport/client/v14-envelope.test.ts \
     spikes/spike-v6-transport/client/bundle-result-ids.test.ts
