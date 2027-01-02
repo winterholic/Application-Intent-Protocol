@@ -45,4 +45,28 @@ step("read-after-logout", lambda: holder["client"].read({"read": "Entry", "selec
 keyed = create_accounts(base, api_key="aipk_parity0123456789")
 step("api-key-read", lambda: keyed.connect(fingerprint).read({"read": "Entry", "select": ["id"]}))
 step("api-key-login", lambda: keyed.log_in(email, password))
+# Logged-out recovery: the same steps with no session, the code read from the double's "mailbox".
+NEW_PASSWORD = "N3wPassw0rd!Parity"
+
+
+def recovery_code(email):
+    request = urllib.request.Request(base + "/__test/recovery-code", data=json.dumps({"email": email}).encode(), headers={"content-type": "application/json"})
+    return json.loads(urllib.request.urlopen(request).read())["code"]
+
+
+def verified():
+    holder["token"] = accounts.verify_recovery_code(email, code)["resetToken"]
+    return ["resetToken"]
+
+
+step("recovery-request-unknown", lambda: accounts.request_password_recovery("nobody@example.test"))
+step("recovery-request", lambda: accounts.request_password_recovery(email))
+code = recovery_code(email)
+step("recovery-wrong-code", lambda: accounts.verify_recovery_code(email, "00000001" if code == "00000000" else "00000000"))
+step("recovery-verify", verified)
+step("recovery-wrong-token", lambda: accounts.recover_password(email, "f" * 32, NEW_PASSWORD))
+step("recovery-reset", lambda: accounts.recover_password(email, holder["token"], NEW_PASSWORD))
+step("recovery-old-password", lambda: accounts.log_in(email, password))
+step("recovery-new-password", lambda: sorted(accounts.log_in(email, NEW_PASSWORD)))
+step("recovery-logout", lambda: accounts.log_out())
 json.dump(transcript, sys.stdout)

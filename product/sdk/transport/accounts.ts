@@ -1,4 +1,4 @@
-// First-party account client: sign up, log in, reissue, log out, email code, password change and API keys, over the routes a service's
+// First-party account client: sign up, log in, reissue, log out, email code, password change, logged-out password recovery and API keys, over the routes a service's
 // built-in account provider serves (`/auth/*`, all POST and JSON; the refresh token is an HttpOnly cookie, the access token is in the
 // body). The server decides every outcome; this module only carries the credentials and keeps a connected client usable:
 //  - an access token the server refuses as expired triggers ONE reissue (concurrent refusals share it) and the refused call runs once
@@ -19,7 +19,7 @@ import { connectTypedExtensions, type TypedReadOptions } from "./typed.ts";
 /** What went wrong, as a value to branch on. `code` keeps the registry vocabulary (`WIRE.*` from the server, `CLIENT.*` from the SDK). */
 export type AccountErrorKind =
   | "invalid-credentials" | "email-taken" | "invalid-input" | "account-disabled" | "verification-invalid" | "too-many-attempts"
-  | "rate-limited" | "not-enabled" | "unauthenticated" | "session-ended" | "signed-out" | "already-signed-in" | "api-key-mode"
+  | "rate-limited" | "signup-closed" | "resend-too-soon" | "not-enabled" | "unauthenticated" | "session-ended" | "signed-out" | "already-signed-in" | "api-key-mode"
   | "invalid-api-key" | "principal-changed" | "managed-session" | "unavailable" | "network" | "protocol" | "rejected";
 
 const MESSAGES: Record<AccountErrorKind, string> = {
@@ -30,6 +30,8 @@ const MESSAGES: Record<AccountErrorKind, string> = {
   "verification-invalid": "The code or reset token is wrong, expired or used",
   "too-many-attempts": "Too many wrong attempts; request a new code",
   "rate-limited": "The account service is busy; try again shortly",
+  "signup-closed": "Sign-up is closed on this service",
+  "resend-too-soon": "A code was sent a moment ago; wait before asking for another",
   "not-enabled": "This account feature is not enabled on the service",
   "unauthenticated": "The access token was refused",
   "session-ended": "The session has ended; log in again",
@@ -95,7 +97,8 @@ export type AccountsOptions = Readonly<{
   now?: () => number;
 }>;
 export type AccountSession = Readonly<{ expiresAt: number }>;
-export type SignUpInput = Readonly<{ email: string; password: string; name: string; fields?: Readonly<Record<string, unknown>> }>;
+/** `name` is for services whose account has a display name (`name_required`, `name_length` otherwise); a service without one refuses it. */
+export type SignUpInput = Readonly<{ email: string; password: string; name?: string; fields?: Readonly<Record<string, unknown>> }>;
 export type LogInInput = Readonly<{ email: string; password: string }>;
 
 type Binding<C extends ContractShape<C>, A extends ApplyContractShape<A>, E extends ExtensionContractShape<E>, W extends ExtensionContractShape<W>, O extends ExtensionContractShape<O>, Cr extends CreateContractShape<Cr>, Cp extends ComposeContractShape<Cp>> =
@@ -126,6 +129,19 @@ export interface Accounts {
   requestPasswordReset(): Promise<void>;
   confirmPasswordReset(input: { code: string }): Promise<{ resetToken: string }>;
   changePassword(input: { resetToken: string; newPassword: string }): Promise<void>;
+  /**
+   * Logged-out "forgot password", step 1. Asks the service to mail an (eight digit) code to `email`. The service answers the same success
+   * for every well-formed address, known or not, so a resolved promise only means the request was accepted, never that a mail was sent.
+   * No session is needed and none is used; a signed-in client keeps its own session untouched.
+   */
+  requestPasswordRecovery(input: { email: string }): Promise<void>;
+  /** Step 2. Exchanges the mailed code (six or eight digits) for a one-time reset token. A wrong, spent, locked or unknown-address code is one `verification-invalid`. */
+  verifyRecoveryCode(input: { email: string; code: string }): Promise<{ resetToken: string }>;
+  /**
+   * Step 3. Sets the new password. The service ends every session of the account, so a client that was signed in to it finds out at
+   * its next call (`session-ended`). It does not sign in: call `logIn` afterwards.
+   */
+  recoverPassword(input: { email: string; resetToken: string; newPassword: string }): Promise<void>;
   /** A typed client whose calls carry the current access token, reissue once on an expired one and keep the session fence. */
   connect<C extends ContractShape<C>, A extends ApplyContractShape<A>, E extends ExtensionContractShape<E> = {}, W extends ExtensionContractShape<W> = {}, O extends ExtensionContractShape<O> = {}, Cr extends CreateContractShape<Cr> = {}, Cp extends ComposeContractShape<Cp> = {}>(
     binding: Binding<C, A, E, W, O, Cr, Cp>, options?: TypedReadOptions,
@@ -250,10 +266,10 @@ export function createAccounts(options: AccountsOptions): Accounts {
     if (code === "CLIENT.PROTOCOL_ERROR") kind = "protocol";
     else if (status === 401) {
       kind = route === "/auth/reissue" || reason === "account_inactive" ? "session-ended" : reason === "invalid_credentials" ? "invalid-credentials" : "unauthenticated";
-    } else if (status === 403) kind = reason === "account_disabled" ? "account-disabled" : "rejected";
+    } else if (status === 403) kind = reason === "account_disabled" ? "account-disabled" : reason === "signup_closed" ? "signup-closed" : "rejected";
     else if (status === 409) kind = "email-taken";
     else if (status === 404) kind = "not-enabled";
-    else if (status === 429) kind = reason === "too_many_attempts" ? "too-many-attempts" : "rate-limited";
+    else if (status === 429) kind = reason === "too_many_attempts" ? "too-many-attempts" : reason === "resend_too_soon" ? "resend-too-soon" : "rate-limited";
     else if (status === 400 || status === 422) kind = reason === "verification_invalid" || reason === "reset_token_invalid" ? "verification-invalid" : "invalid-input";
     else if (status >= 500) kind = "unavailable";
     else kind = "rejected";
@@ -455,7 +471,7 @@ export function createAccounts(options: AccountsOptions): Accounts {
         if (["email", "password", "name"].some(key => Object.hasOwn(body, key))) throw new Error("reserved");
         body.email = text(input?.email);
         body.password = text(input?.password);
-        body.name = text(input?.name);
+        if (input?.name !== undefined) body.name = text(input.name);
         encodeRequestJson(body);
       } catch {
         return Promise.reject(new AccountError("invalid-input", "WIRE.BAD_VALUE"));
@@ -508,6 +524,20 @@ export function createAccounts(options: AccountsOptions): Accounts {
     },
     async changePassword(input) {
       await bearerCall("/auth/password", { reset_token: text(input?.resetToken), new_password: text(input?.newPassword) });
+    },
+    async requestPasswordRecovery(input) {
+      sessionMode();
+      await call("/auth/email/verification", { email: text(input?.email) }, {});
+    },
+    async verifyRecoveryCode(input) {
+      sessionMode();
+      const reply = await call("/auth/password/verification", { email: text(input?.email), code: text(input?.code) }, {});
+      if (typeof reply.reset_token !== "string" || reply.reset_token === "") throw new AccountError("protocol", "CLIENT.PROTOCOL_ERROR");
+      return Object.freeze({ resetToken: reply.reset_token as string });
+    },
+    async recoverPassword(input) {
+      sessionMode();
+      await call("/auth/password", { email: text(input?.email), reset_token: text(input?.resetToken), new_password: text(input?.newPassword) }, {});
     },
     async connect(binding, typed) {
       if (apiKey !== undefined) return connectTypedExtensions(base, apiKey, binding, dataFetch, typed);

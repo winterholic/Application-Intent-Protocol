@@ -425,3 +425,177 @@ test("repeated expiry under concurrent reads and writes: one reissue per expiry,
   assert.deepEqual(client.pending(), []);
   await accounts.logOut();
 });
+
+// ---- logged-out password recovery (the PostgreSQL provider's session-less variants) ----------------------------------------------
+
+const recoveryCode = (email: string): string | null => server.recovery.get(email)?.code ?? null;
+
+test("recovery without a session: request, code, reset token, new password; every session of the account ends", async () => {
+  const email = `recover${server.log.length}@example.test`;
+  const oldPassword = PASSWORD;
+  const newPassword = "Rec0veredPassw0rd!";
+  const other = fresh();
+  await other.accounts.signUp({ email, password: oldPassword, name: "Forgetful" });
+  const elsewhere = await other.accounts.connect(binding);
+  assert.deepEqual((await elsewhere.read(query)).rows, [{ id: 1 }]);
+  await other.accounts.logOut().catch(() => undefined);
+  const { accounts } = fresh();
+  const start = server.log.length;
+  assert.equal(await accounts.requestPasswordRecovery({ email }), undefined);
+  const code = recoveryCode(email)!;
+  assert.match(code, /^[0-9]{8}$/, "a session-less recovery code has eight digits");
+  const wrong: any = await accounts.verifyRecoveryCode({ email, code: code === "00000000" ? "00000001" : "00000000" }).catch(e => e);
+  assert.deepEqual([wrong.kind, wrong.code, wrong.reason, wrong.status], ["verification-invalid", "WIRE.BAD_VALUE", "verification_invalid", 400]);
+  const reset = await accounts.verifyRecoveryCode({ email, code });
+  assert.deepEqual(Object.keys(reset), ["resetToken"]);
+  const badToken: any = await accounts.recoverPassword({ email, resetToken: "e".repeat(32), newPassword }).catch(e => e);
+  assert.deepEqual([badToken.kind, badToken.reason], ["verification-invalid", "reset_token_invalid"]);
+  assert.ok(!clean(badToken).includes(newPassword) && !clean(badToken).includes("eeeeeeee") && !clean(badToken).includes(email));
+  assert.equal(await accounts.recoverPassword({ email, resetToken: reset.resetToken, newPassword }), undefined);
+  assert.equal(accounts.signedIn, false, "recovery does not sign in");
+  // The same token is spent.
+  await assert.rejects(accounts.recoverPassword({ email, resetToken: reset.resetToken, newPassword: "An0therPassw0rd!" }), (e: any) => e.kind === "verification-invalid");
+  await assert.rejects(accounts.logIn({ email, password: oldPassword }), (e: any) => e.kind === "invalid-credentials");
+  await accounts.logIn({ email, password: newPassword });
+  await accounts.logOut();
+  // No bearer and no cookie on any of the recovery requests; the bodies are exactly the contract's.
+  const sent = (server.log.slice(start) as any[]).filter(entry => ["/auth/email/verification", "/auth/password/verification", "/auth/password"].includes(entry.route));
+  assert.ok(sent.length >= 5 && sent.every(entry => entry.bearer === null && entry.cookie === null), "recovery sends neither a bearer nor a cookie");
+  assert.deepEqual(sent[0].body, { email });
+  assert.deepEqual(Object.keys(sent.find(entry => entry.route === "/auth/password/verification").body).sort(), ["code", "email"]);
+  assert.deepEqual(Object.keys(sent.find(entry => entry.route === "/auth/password").body).sort(), ["email", "new_password", "reset_token"]);
+});
+
+test("a client signed in to the account finds the session ended after a recovery, and only that account is affected", async () => {
+  const email = `ended${server.log.length}@example.test`;
+  const mine = fresh();
+  await mine.accounts.signUp({ email, password: PASSWORD, name: "Ended" });
+  const client = await mine.accounts.connect(binding);
+  await client.read(query);
+  const bystander = fresh();
+  await bystander.accounts.logIn({ email: EMAIL, password: PASSWORD });
+  const bystanderClient = await bystander.accounts.connect(binding);
+  const { accounts } = fresh();
+  await accounts.requestPasswordRecovery({ email });
+  const { resetToken } = await accounts.verifyRecoveryCode({ email, code: recoveryCode(email)! });
+  await accounts.recoverPassword({ email, resetToken, newPassword: "Rec0veredPassw0rd!" });
+  const ended: any = await client.read(query).catch(e => e);
+  assert.ok(ended instanceof AccountError && ended.kind === "session-ended", `got ${ended?.kind ?? ended?.code}`);
+  assert.equal(mine.accounts.signedIn, false);
+  assert.deepEqual((await bystanderClient.read(query)).rows, [{ id: 1 }]);
+  await bystander.accounts.logOut();
+});
+
+test("recovery never reveals whether an address has an account, and a locked code answers like a wrong one", async () => {
+  const { accounts } = fresh();
+  const known = `known${server.log.length}@example.test`;
+  const unknown = `nobody${server.log.length}@example.test`;
+  const signer = fresh();
+  await signer.accounts.signUp({ email: known, password: PASSWORD, name: "Known" });
+  await signer.accounts.logOut();
+  const mailsBefore = server.stats.recoveryMails;
+  const first = await Promise.allSettled([accounts.requestPasswordRecovery({ email: known }), accounts.requestPasswordRecovery({ email: unknown })]);
+  assert.deepEqual(first.map(item => item.status), ["fulfilled", "fulfilled"]);
+  assert.equal(server.stats.recoveryMails - mailsBefore, 1, "only the known address has a mail");
+  const wrongKnown: any = await accounts.verifyRecoveryCode({ email: known, code: "12345678" }).catch(e => e);
+  const wrongUnknown: any = await accounts.verifyRecoveryCode({ email: unknown, code: "12345678" }).catch(e => e);
+  assert.deepEqual([wrongKnown.kind, wrongKnown.status, wrongKnown.reason], [wrongUnknown.kind, wrongUnknown.status, wrongUnknown.reason]);
+  // Five wrong codes lock the challenge; the right one is then refused, and the answer is still the plain verification-invalid.
+  for (let i = 0; i < 4; i++) await accounts.verifyRecoveryCode({ email: known, code: "12345678" }).catch(() => undefined);
+  const locked: any = await accounts.verifyRecoveryCode({ email: known, code: recoveryCode(known)! }).catch(e => e);
+  assert.deepEqual([locked.kind, locked.status, locked.reason], ["verification-invalid", 400, "verification_invalid"]);
+  // A six digit code is accepted as input too (the session-bound flows use six).
+  const sixDigit: any = await accounts.verifyRecoveryCode({ email: known, code: "123456" }).catch(e => e);
+  assert.equal(sixDigit.kind, "verification-invalid");
+  assert.equal(sixDigit.reason, "verification_invalid", "six digits reach the server as a code, not as malformed input");
+});
+
+test("the new reasons are typed: signup_closed, resend_too_soon, rate_limited, too_many_attempts, email_required, name_required, account_invalid", async () => {
+  const { accounts } = fresh();
+  const expectKind = async (run: () => Promise<unknown>, kind: string, code: string, reason: string, status: number, secrets: string[] = []) => {
+    const error: any = await run().catch(e => e);
+    assert.ok(error instanceof AccountError, `${reason}: ${error?.message}`);
+    assert.deepEqual([error.kind, error.code, error.reason, error.status], [kind, code, reason, status]);
+    assert.match(error.requestId, /^req-/);
+    const text = clean(error);
+    for (const secret of secrets) assert.ok(!text.includes(secret), `${reason}: the error leaked a value`);
+  };
+  server.control.signupOpen = false;
+  try {
+    await expectKind(() => accounts.signUp({ email: "closed@example.test", password: PASSWORD, name: "Closed" }), "signup-closed", "WIRE.ACCESS_DENIED", "signup_closed", 403, [PASSWORD]);
+    await expectKind(() => accounts.checkEmail("closed@example.test"), "signup-closed", "WIRE.ACCESS_DENIED", "signup_closed", 403);
+    assert.equal(accounts.signedIn, false);
+    await accounts.logIn({ email: EMAIL, password: PASSWORD }); // login stays open when signup is closed
+    await accounts.logOut();
+  } finally {
+    server.control.signupOpen = true;
+  }
+  const refuse = (route: string, status: number, code: string, reason: string) => server.control.failNext.set(route, { status, code, reason });
+  refuse("/auth/email/verification", 429, "WIRE.RATE_LIMITED", "rate_limited");
+  await expectKind(() => accounts.requestPasswordRecovery({ email: EMAIL }), "rate-limited", "WIRE.RATE_LIMITED", "rate_limited", 429, [EMAIL]);
+  refuse("/auth/password/verification", 429, "WIRE.RATE_LIMITED", "rate_limited");
+  await expectKind(() => accounts.verifyRecoveryCode({ email: EMAIL, code: "12345678" }), "rate-limited", "WIRE.RATE_LIMITED", "rate_limited", 429, ["12345678"]);
+  refuse("/auth/password", 429, "WIRE.RATE_LIMITED", "rate_limited");
+  await expectKind(() => accounts.recoverPassword({ email: EMAIL, resetToken: "t".repeat(32), newPassword: "An0therPassw0rd!" }), "rate-limited", "WIRE.RATE_LIMITED", "rate_limited", 429, ["tttttttt", "An0therPassw0rd!"]);
+  refuse("/auth/password/verification", 429, "WIRE.RATE_LIMITED", "too_many_attempts");
+  await expectKind(() => accounts.verifyRecoveryCode({ email: EMAIL, code: "12345678" }), "too-many-attempts", "WIRE.RATE_LIMITED", "too_many_attempts", 429);
+  // The sign-in flows: a resend inside the interval, and a service without mail.
+  await accounts.logIn({ email: EMAIL, password: PASSWORD });
+  refuse("/auth/email/verification", 429, "WIRE.RATE_LIMITED", "resend_too_soon");
+  await expectKind(() => accounts.sendEmailVerification(), "resend-too-soon", "WIRE.RATE_LIMITED", "resend_too_soon", 429);
+  await accounts.logOut();
+  refuse("/auth/email/verification", 404, "WIRE.NOT_FOUND", "unknown_route");
+  await expectKind(() => accounts.requestPasswordRecovery({ email: EMAIL }), "not-enabled", "WIRE.NOT_FOUND", "unknown_route", 404);
+  // Malformed input the service refuses: the reason is kept, the kind is invalid-input. `name` is optional for the SDK; the service decides.
+  await expectKind(() => accounts.signUp({ email: "noname@example.test", password: PASSWORD }), "invalid-input", "WIRE.BAD_VALUE", "name_required", 422, [PASSWORD]);
+  server.control.signupTakesName = false;
+  try {
+    const bodyless = server.log.length;
+    await accounts.signUp({ email: `nameless${bodyless}@example.test`, password: PASSWORD });
+    assert.deepEqual(Object.keys((server.log.slice(bodyless) as any[]).find(entry => entry.route === "/auth/signup").body).sort(), ["email", "password"], "no name is sent when none is given");
+    await accounts.logOut();
+    await expectKind(() => accounts.signUp({ email: "withname@example.test", password: PASSWORD, name: "Named" }), "invalid-input", "WIRE.BAD_VALUE", "unknown_field", 422);
+  } finally {
+    server.control.signupTakesName = true;
+  }
+  server.control.failNext.set("/auth/signup", { status: 422, code: "WIRE.BAD_VALUE", reason: "account_invalid" });
+  await expectKind(() => accounts.signUp({ email: "bad@example.test", password: PASSWORD, name: "Bad" }), "invalid-input", "WIRE.BAD_VALUE", "account_invalid", 422, [PASSWORD]);
+  server.control.failNext.set("/auth/email/verification", { status: 422, code: "WIRE.BAD_VALUE", reason: "email_required" });
+  await expectKind(() => accounts.requestPasswordRecovery({ email: "x@example.test" }), "invalid-input", "WIRE.BAD_VALUE", "email_required", 422);
+  assert.equal(server.control.failNext.size, 0, "every forced refusal was consumed");
+});
+
+test("recovery helpers: local validation never sends a value, and API key mode refuses them without a request", async () => {
+  const { accounts } = fresh();
+  const before = server.log.length;
+  for (const run of [
+    () => accounts.requestPasswordRecovery({ email: "" }),
+    () => accounts.verifyRecoveryCode({ email: EMAIL, code: "" }),
+    () => accounts.recoverPassword({ email: EMAIL, resetToken: "", newPassword: "An0therPassw0rd!" }),
+    () => accounts.recoverPassword({ email: EMAIL, resetToken: "t", newPassword: undefined as any }),
+    () => accounts.requestPasswordRecovery(undefined as any),
+  ]) await assert.rejects(run(), (e: any) => e instanceof AccountError && e.kind === "invalid-input");
+  assert.equal(server.log.length, before);
+  const keyed = createAccounts({ base: server.base, apiKey: "aipk_recovery0123456789" });
+  for (const run of [
+    () => keyed.requestPasswordRecovery({ email: EMAIL }),
+    () => keyed.verifyRecoveryCode({ email: EMAIL, code: "12345678" }),
+    () => keyed.recoverPassword({ email: EMAIL, resetToken: "t".repeat(32), newPassword: "An0therPassw0rd!" }),
+  ]) await assert.rejects(run(), (e: any) => e.kind === "api-key-mode");
+  assert.equal(server.log.length, before);
+  // A reply without a reset token is a protocol error, not a value.
+  const broken = createAccounts({ base: server.base, cookies: memoryCookieStore(), fetch: (async () => new Response('{"ok":true}', { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch });
+  await assert.rejects(broken.verifyRecoveryCode({ email: EMAIL, code: "12345678" }), (e: any) => e.kind === "protocol");
+});
+
+test("recovery works while a session is held locally and leaves that session alone", async () => {
+  const { accounts } = fresh();
+  await accounts.logIn({ email: EMAIL, password: PASSWORD });
+  const start = server.log.length;
+  await accounts.requestPasswordRecovery({ email: "someone-else@example.test" });
+  const sent = (server.log.slice(start) as any[]).filter(entry => entry.route === "/auth/email/verification");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].bearer, null, "a held access token is not sent on the session-less route");
+  assert.equal(accounts.signedIn, true);
+  await accounts.logOut();
+});

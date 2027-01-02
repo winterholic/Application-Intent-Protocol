@@ -35,7 +35,7 @@ from . import (
 
 AccountErrorKind = Literal[
     "invalid-credentials", "email-taken", "invalid-input", "account-disabled", "verification-invalid", "too-many-attempts",
-    "rate-limited", "not-enabled", "unauthenticated", "session-ended", "signed-out", "already-signed-in", "api-key-mode",
+    "rate-limited", "signup-closed", "resend-too-soon", "not-enabled", "unauthenticated", "session-ended", "signed-out", "already-signed-in", "api-key-mode",
     "invalid-api-key", "principal-changed", "managed-session", "unavailable", "network", "protocol", "rejected",
 ]
 
@@ -47,6 +47,8 @@ _MESSAGES: dict[str, str] = {
     "verification-invalid": "The code or reset token is wrong, expired or used",
     "too-many-attempts": "Too many wrong attempts; request a new code",
     "rate-limited": "The account service is busy; try again shortly",
+    "signup-closed": "Sign-up is closed on this service",
+    "resend-too-soon": "A code was sent a moment ago; wait before asking for another",
     "not-enabled": "This account feature is not enabled on the service",
     "unauthenticated": "The access token was refused",
     "session-ended": "The session has ended; log in again",
@@ -420,13 +422,14 @@ class Accounts:
             kind = ("session-ended" if route == "/auth/reissue" or reason == "account_inactive"
                     else "invalid-credentials" if reason == "invalid_credentials" else "unauthenticated")
         elif status == 403:
-            kind = "account-disabled" if reason == "account_disabled" else "rejected"
+            kind = "account-disabled" if reason == "account_disabled" else "signup-closed" if reason == "signup_closed" else "rejected"
         elif status == 409:
             kind = "email-taken"
         elif status == 404:
             kind = "not-enabled"
         elif status == 429:
-            kind = "too-many-attempts" if reason == "too_many_attempts" else "rate-limited"
+            kind = ("too-many-attempts" if reason == "too_many_attempts"
+                    else "resend-too-soon" if reason == "resend_too_soon" else "rate-limited")
         elif status in (400, 422):
             kind = "verification-invalid" if reason in ("verification_invalid", "reset_token_invalid") else "invalid-input"
         elif status >= 500:
@@ -545,12 +548,15 @@ class Accounts:
             raise AccountError("protocol", "CLIENT.PROTOCOL_ERROR")
         return {"available": not reply["is_duplicate"]}
 
-    def sign_up(self, email: str, password: str, name: str, fields: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
-        """Creates the account and signs in. `fields` carries extra fields the service's account configuration defines."""
+    def sign_up(self, email: str, password: str, name: Optional[str] = None, fields: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
+        """Creates the account and signs in. `name` is for services whose account has a display name (`name_required` otherwise; a
+        service without one refuses it). `fields` carries extra fields the service's account configuration defines."""
         body: dict[str, Any] = dict(fields or {})
         if any(key in body for key in ("email", "password", "name")):
             raise AccountError("invalid-input", "WIRE.BAD_VALUE")
-        body["email"], body["password"], body["name"] = self._text(email), self._text(password), self._text(name)
+        body["email"], body["password"] = self._text(email), self._text(password)
+        if name is not None:
+            body["name"] = self._text(name)
         return self._begin("/auth/signup", body)
 
     def log_in(self, email: str, password: str) -> dict[str, Any]:
@@ -617,6 +623,29 @@ class Accounts:
 
     def change_password(self, reset_token: str, new_password: str) -> None:
         self._bearer_call("/auth/password", {"reset_token": self._text(reset_token), "new_password": self._text(new_password)})
+
+    def request_password_recovery(self, email: str) -> None:
+        """Logged-out "forgot password", step 1. Asks the service to mail an (eight digit) code to `email`. The service answers the same
+        success for every well-formed address, known or not, so returning only means the request was accepted, never that a mail was sent.
+        No session is needed and none is used; a signed-in client keeps its own session untouched."""
+        self._session_mode()
+        self._call("/auth/email/verification", {"email": self._text(email)})
+
+    def verify_recovery_code(self, email: str, code: str) -> dict[str, Any]:
+        """Step 2. Exchanges the mailed code (six or eight digits) for a one-time reset token. A wrong, spent, locked or unknown-address
+        code is one `verification-invalid`."""
+        self._session_mode()
+        reply = self._call("/auth/password/verification", {"email": self._text(email), "code": self._text(code)})
+        token = reply.get("reset_token")
+        if not isinstance(token, str) or token == "":
+            raise AccountError("protocol", "CLIENT.PROTOCOL_ERROR")
+        return {"resetToken": token}
+
+    def recover_password(self, email: str, reset_token: str, new_password: str) -> None:
+        """Step 3. Sets the new password. The service ends every session of the account, so a client that was signed in to it finds out at
+        its next call (`session-ended`). It does not sign in: call `log_in` afterwards."""
+        self._session_mode()
+        self._call("/auth/password", {"email": self._text(email), "reset_token": self._text(reset_token), "new_password": self._text(new_password)})
 
     def connect(self, contract_fingerprint: Optional[str] = None, **options: Any) -> Client:
         """A client whose calls carry the current access token, reissue once on an expired one and keep the session fence. With an

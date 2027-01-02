@@ -25,6 +25,10 @@ export async function main(): Promise<AccountErrorKind | number> {
   void same;
   const reset: { resetToken: string } = await accounts.confirmPasswordReset({ code: "123456" });
   void reset;
+  await accounts.requestPasswordRecovery({ email: "a@b.co" });
+  const recovered: { resetToken: string } = await accounts.verifyRecoveryCode({ email: "a@b.co", code: "12345678" });
+  await accounts.recoverPassword({ email: "a@b.co", resetToken: recovered.resetToken, newPassword: "x" });
+  await accounts.signUp({ email: "a@b.co", password: "x" });
   try { await accounts.logOut(); } catch (error) { if (error instanceof AccountError) return error.kind; }
   const mode: "session" | "apiKey" = accounts.mode;
   void mode;
@@ -37,6 +41,8 @@ const bad = [
   ["a password is a string", inside(`await accounts.logIn({ email: "a@b.co", password: 5 });`), "TS2322"],
   ["cookies are a store or \"browser\"", inside(`createAccounts({ base: "x", cookies: 5 });`), "TS2322"],
   ["the reset token is a string", inside(`await accounts.changePassword({ resetToken: 1, newPassword: "x" });`), "TS2322"],
+  ["the recovery code is a string", inside(`await accounts.verifyRecoveryCode({ email: "a@b.co", code: 12345678 });`), "TS2322"],
+  ["recovery needs the address", inside(`await accounts.recoverPassword({ resetToken: "t", newPassword: "x" });`), "TS2741"],
   ["an unknown error kind", inside(`const kind: AccountErrorKind = "made-up"; void kind;`), "TS2322"],
   ["results carry no token", inside(`const session = await accounts.logIn({ email: "a", password: "b" }); void session.accessToken;`), "TS2339"],
 ];

@@ -15,13 +15,20 @@ const binding = {
   readDescriptors: { Entry: { root: true, maxRows: 10, fields: { id: { type: "Id", nullable: false } }, traverse: {}, traverseMany: {} } },
 };
 
+// The code and the reset token are issued by the server, so each side has its own values; what must match is that they were sent at all.
+const redact = body => body === null || typeof body !== "object" ? body
+  : Object.fromEntries(Object.entries(body).map(([key, value]) => [key, key === "reset_token" || (key === "code" && /^[0-9]{8}$/.test(value)) ? `<${key}>` : value]));
 const shape = entry => ({
   route: entry.route,
   bearer: entry.bearer === null ? null : entry.bearer.startsWith("aipk_") ? "key" : "access",
   cookie: entry.cookie === null ? null : /^refresh_token=[0-9a-f]{64}$/.test(entry.cookie) ? "refresh" : "other",
-  body: entry.body,
+  body: redact(entry.body),
   json: String(entry.contentType).startsWith("application/json"),
 });
+
+const NEW_PASSWORD = "N3wPassw0rd!Parity";
+const recoveryCodeOf = (base, email) => fetch(`${base}/__test/recovery-code`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) })
+  .then(r => r.json()).then(reply => reply.code);
 
 async function typescript(server) {
   const transcript = [];
@@ -48,6 +55,18 @@ async function typescript(server) {
   const keyed = createAccounts({ base: server.base, apiKey: "aipk_parity0123456789" });
   await step("api-key-read", async () => (await (await keyed.connect(binding)).read({ read: "Entry", select: ["id"] })).rows);
   await step("api-key-login", () => keyed.logIn({ email: EMAIL, password: PASSWORD }));
+  // Logged-out recovery: the same steps with no session, the code read from the double's "mailbox".
+  await step("recovery-request-unknown", () => accounts.requestPasswordRecovery({ email: "nobody@example.test" }));
+  await step("recovery-request", () => accounts.requestPasswordRecovery({ email: EMAIL }));
+  const code = await recoveryCodeOf(server.base, EMAIL);
+  await step("recovery-wrong-code", () => accounts.verifyRecoveryCode({ email: EMAIL, code: code === "00000000" ? "00000001" : "00000000" }));
+  let resetToken;
+  await step("recovery-verify", async () => { resetToken = (await accounts.verifyRecoveryCode({ email: EMAIL, code })).resetToken; return Object.keys({ resetToken }); });
+  await step("recovery-wrong-token", () => accounts.recoverPassword({ email: EMAIL, resetToken: "f".repeat(32), newPassword: NEW_PASSWORD }));
+  await step("recovery-reset", () => accounts.recoverPassword({ email: EMAIL, resetToken, newPassword: NEW_PASSWORD }));
+  await step("recovery-old-password", () => accounts.logIn({ email: EMAIL, password: PASSWORD }));
+  await step("recovery-new-password", async () => Object.keys(await accounts.logIn({ email: EMAIL, password: NEW_PASSWORD })).sort());
+  await step("recovery-logout", () => accounts.logOut());
   return transcript;
 }
 
@@ -68,7 +87,10 @@ test("TypeScript and Python account clients send the same requests and surface t
     assert.ok(ts.log.every(entry => entry.sdk.startsWith("typescript/")) && py.log.every(entry => entry.sdk.startsWith("python/")));
     // The scenario really exercised the interesting paths.
     const kinds = tsTranscript.map(item => item.kind ?? "ok");
-    assert.deepEqual(kinds, ["ok", "invalid-credentials", "ok", "ok", "ok", "ok", "ok", "verification-invalid", "ok", "signed-out", "ok", "api-key-mode"]);
+    assert.deepEqual(kinds, ["ok", "invalid-credentials", "ok", "ok", "ok", "ok", "ok", "verification-invalid", "ok", "signed-out", "ok", "api-key-mode",
+      "ok", "ok", "verification-invalid", "ok", "verification-invalid", "ok", "invalid-credentials", "ok", "ok"]);
+    assert.equal(ts.stats.recoveryMails, 1);
+    assert.equal(py.stats.recoveryMails, 1);
     assert.equal(ts.stats.reissues, 2);
     assert.equal(py.stats.reissues, 2);
   } finally {

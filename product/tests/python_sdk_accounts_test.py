@@ -1,6 +1,7 @@
 """First-party accounts in the Python SDK, against an in-process HTTP server that reproduces the route contract of the MySQL credential
-adapter (crates/aip-service/src/mysql_auth.rs): statuses, `{ok, code, reason}` refusals, the token reply and the refresh cookie's exact
-Set-Cookie form. The TypeScript SDK is tested against the same wire (`sdk-accounts.test.ts`); the node test `sdk-accounts-parity.test.mjs`
+adapter (crates/aip-service/src/mysql_auth.rs) and the PostgreSQL provider's additions (crates/aip-service/src/pg_accounts.rs: session-less
+recovery variants, eight digit recovery codes, `signup_closed`, `resend_too_soon`, `rate_limited`, `name_required`): statuses,
+`{ok, code, reason}` refusals, the token reply and the refresh cookie's exact Set-Cookie form. The TypeScript SDK is tested against the same wire (`sdk-accounts.test.ts`); the node test `sdk-accounts-parity.test.mjs`
 runs both against one server and compares what they send."""
 import json
 import os
@@ -54,6 +55,12 @@ class Accounts:
         self.reset_token: Optional[str] = None
         self.serial = 0
         self.expired_status = 200
+        self.signup_open = True
+        self.signup_takes_name = True
+        self.fail_next: dict = {}  # route -> (status, code, reason): the next call of that route is refused like this, once
+        self.recovery: dict = {}  # email -> {"code", "attempts"} (the "mail")
+        self.recovery_tokens: dict = {}
+        self.recovery_mails = 0
 
     def seed(self, email: str, password: str) -> str:
         subject = f"u{len(self.users) + 1}"
@@ -110,6 +117,11 @@ class Accounts:
         def valid_email(e: Any) -> bool:
             return isinstance(e, str) and "@" in e and " " not in e and "." in e.split("@", 1)[1]
 
+        forced = self.fail_next.pop(route, None)
+        if forced is not None:
+            return fail(*forced)
+        if route in ("/auth/check-email", "/auth/signup") and not self.signup_open:
+            return fail(403, "WIRE.ACCESS_DENIED", "signup_closed")
         if route == "/auth/check-email":
             if not only(["email"]):
                 return fail(422, "WIRE.BAD_VALUE", "unknown_field")
@@ -118,13 +130,15 @@ class Accounts:
             duplicate = body["email"] in self.users
             return ok(200, {"is_duplicate": duplicate, "message": "x"})
         if route == "/auth/signup":
-            if not only(["email", "password", "name", "favorite_genres"]):
+            if not only(["email", "password", "name", "favorite_genres"] if self.signup_takes_name else ["email", "password", "favorite_genres"]):
                 return fail(422, "WIRE.BAD_VALUE", "unknown_field")
             if not valid_email(body.get("email")):
                 return fail(422, "WIRE.BAD_VALUE", "email_invalid")
             if not (8 <= len(body.get("password", "")) <= 128):
                 return fail(422, "WIRE.BAD_VALUE", "password_length")
-            if not (2 <= len(body.get("name", "")) <= 10):
+            if self.signup_takes_name and not isinstance(body.get("name"), str):
+                return fail(422, "WIRE.BAD_VALUE", "name_required")
+            if self.signup_takes_name and not (2 <= len(body["name"]) <= 10):
                 return fail(422, "WIRE.BAD_VALUE", "name_length")
             if body["email"] in self.users:
                 return fail(409, "WIRE.ALREADY_EXISTS", "duplicate_email")
@@ -168,6 +182,10 @@ class Accounts:
             return ok(200, {"message": "bye"}, clear)
         authorization = headers.get("authorization")
         bearer = authorization[7:] if isinstance(authorization, str) and authorization.startswith("Bearer ") else None
+        if bearer is None:
+            recovered = self.recover(route, body, only, valid_email)
+            if recovered is not None:
+                return recovered
         state, entry = self.session(bearer)
         if state != "live":
             return fail(401, "WIRE.UNAUTHENTICATED", "token_invalid")
@@ -177,7 +195,7 @@ class Accounts:
             return ok(200, {"message": "sent"})
         if route in ("/auth/email/verify", "/auth/password/verification"):
             code = body.get("code") if isinstance(body, dict) else None
-            if not isinstance(code, str) or len(code) != 6 or not code.isdigit():
+            if not isinstance(code, str) or len(code) not in (6, 8) or not code.isdigit():
                 return fail(422, "WIRE.BAD_VALUE", "code_invalid")
             if self.challenge["attempts"] >= 5:
                 return fail(429, "WIRE.RATE_LIMITED", "too_many_attempts")
@@ -202,6 +220,56 @@ class Accounts:
                     user["password"] = body["new_password"]
             return ok(200, {"message": "changed"})
         return fail(404, "WIRE.NOT_FOUND", "unknown_route")
+
+    def recover(self, route: str, body: Any, only: Any, valid_email: Any) -> Optional[tuple]:
+        """The session-less variants: the PostgreSQL provider reads "no bearer" as account recovery for the address in the body."""
+        if route not in ("/auth/email/verification", "/auth/password/verification", "/auth/password"):
+            return None
+        keys = {"/auth/email/verification": ["email"], "/auth/password/verification": ["email", "code"],
+                "/auth/password": ["email", "reset_token", "new_password"]}[route]
+        if not only(keys):
+            return fail(422, "WIRE.BAD_VALUE", "unknown_field")
+        email = body.get("email")
+        if route == "/auth/password":
+            if not isinstance(body.get("reset_token"), str) or body["reset_token"] == "":
+                return fail(422, "WIRE.BAD_VALUE", "reset_token_required")
+            password = body.get("new_password")
+            if not isinstance(password, str):
+                return fail(422, "WIRE.BAD_VALUE", "password_required")
+            if not 8 <= len(password) <= 128:
+                return fail(422, "WIRE.BAD_VALUE", "password_length")
+        if not isinstance(email, str):
+            return fail(422, "WIRE.BAD_VALUE", "email_required")
+        if not valid_email(email):
+            return fail(422, "WIRE.BAD_VALUE", "email_invalid")
+        if route == "/auth/email/verification":
+            if email in self.users:  # the same 200 for every address; the mail only exists for a known one
+                self.serial += 1
+                self.recovery[email] = {"code": str(10_000_000 + self.serial * 7919 % 90_000_000), "attempts": 0}
+                self.recovery_mails += 1
+            return ok(200, {"message": "sent"})
+        if route == "/auth/password/verification":
+            code = body.get("code")
+            if not isinstance(code, str) or len(code) not in (6, 8) or not code.isdigit():
+                return fail(422, "WIRE.BAD_VALUE", "code_invalid")
+            held = self.recovery.get(email)
+            if held is None or held["attempts"] >= 5 or held["code"] != code:
+                if held is not None:
+                    held["attempts"] += 1
+                return fail(400, "WIRE.BAD_VALUE", "verification_invalid")
+            del self.recovery[email]
+            token = secrets.token_hex(16)
+            self.recovery_tokens[email] = token
+            return ok(200, {"reset_token": token, "message": "ok"})
+        user = self.users.get(email)
+        if user is None or self.recovery_tokens.get(email) != body["reset_token"]:
+            return fail(400, "WIRE.BAD_VALUE", "reset_token_invalid")
+        del self.recovery_tokens[email]
+        user["password"] = body["new_password"]
+        for family in self.families.values():
+            if family["subject"] == user["id"]:
+                family["revoked"] = True
+        return ok(200, {"message": "changed"})
 
     def data(self, route: str, body: Any, headers: Any) -> tuple:
         authorization = headers.get("authorization")
@@ -728,6 +796,166 @@ class PythonSdkAccountsTest(unittest.TestCase):
         self.assertEqual(self.state.reissues - reissues, 15)
         self.assertEqual(self.state.apply_executions - executions, writes)
         self.assertEqual(client.pending(), [])
+        accounts.log_out()
+
+    # ---- logged-out password recovery (the PostgreSQL provider's session-less variants) -------------------------------------------
+
+    def recovery_code(self, email: str) -> Optional[str]:
+        held = self.state.recovery.get(email)
+        return held["code"] if held else None
+
+    def test_recovery_without_a_session_request_code_reset_token_new_password_and_every_session_ends(self) -> None:
+        email = f"recover{len(self.state.log)}@example.test"
+        new_password = "Rec0veredPassw0rd!"
+        other, _ = self.fresh()
+        other.sign_up(email, PASSWORD, "Forgetful")
+        elsewhere = other.connect(FP)
+        self.assertEqual(elsewhere.read({"read": "Entry", "select": ["id"]}), [{"id": 1}])
+        accounts, _ = self.fresh()
+        start = len(self.state.log)
+        self.assertIsNone(accounts.request_password_recovery(email))
+        code = self.recovery_code(email) or ""
+        self.assertRegex(code, r"^[0-9]{8}$")
+        with self.assertRaises(AccountError) as wrong:
+            accounts.verify_recovery_code(email, "00000001" if code == "00000000" else "00000000")
+        self.assertEqual((wrong.exception.kind, wrong.exception.code, wrong.exception.reason, wrong.exception.status),
+                         ("verification-invalid", "WIRE.BAD_VALUE", "verification_invalid", 400))
+        reset = accounts.verify_recovery_code(email, code)
+        self.assertEqual(list(reset), ["resetToken"])
+        with self.assertRaises(AccountError) as bad:
+            accounts.recover_password(email, "e" * 32, new_password)
+        self.assertEqual((bad.exception.kind, bad.exception.reason), ("verification-invalid", "reset_token_invalid"))
+        self.assertFalse(leaks(bad.exception, new_password, "e" * 32, email))
+        self.assertIsNone(accounts.recover_password(email, reset["resetToken"], new_password))
+        self.assertFalse(accounts.signed_in)
+        with self.assertRaises(AccountError) as spent:
+            accounts.recover_password(email, reset["resetToken"], "An0therPassw0rd!")
+        self.assertEqual(spent.exception.kind, "verification-invalid")
+        with self.assertRaises(AccountError) as old:
+            accounts.log_in(email, PASSWORD)
+        self.assertEqual(old.exception.kind, "invalid-credentials")
+        accounts.log_in(email, new_password)
+        accounts.log_out()
+        # The client that was signed in elsewhere finds its session ended.
+        with self.assertRaises(AccountError) as ended:
+            elsewhere.read({"read": "Entry", "select": ["id"]})
+        self.assertEqual(ended.exception.kind, "session-ended")
+        self.assertFalse(other.signed_in)
+        sent = [e for e in self.state.log[start:] if e["route"] in ("/auth/email/verification", "/auth/password/verification", "/auth/password")]
+        self.assertGreaterEqual(len(sent), 5)
+        self.assertTrue(all(e["bearer"] is None and e["cookie"] is None for e in sent), "recovery sends neither a bearer nor a cookie")
+        self.assertEqual(sent[0]["body"], {"email": email})
+        self.assertEqual(sorted(next(e for e in sent if e["route"] == "/auth/password/verification")["body"]), ["code", "email"])
+        self.assertEqual(sorted(next(e for e in sent if e["route"] == "/auth/password")["body"]), ["email", "new_password", "reset_token"])
+
+    def test_recovery_reveals_no_account_and_a_locked_code_answers_like_a_wrong_one(self) -> None:
+        accounts, _ = self.fresh()
+        known = f"known{len(self.state.log)}@example.test"
+        unknown = f"nobody{len(self.state.log)}@example.test"
+        signer, _ = self.fresh()
+        signer.sign_up(known, PASSWORD, "Known")
+        signer.log_out()
+        mails = self.state.recovery_mails
+        self.assertIsNone(accounts.request_password_recovery(known))
+        self.assertIsNone(accounts.request_password_recovery(unknown))
+        self.assertEqual(self.state.recovery_mails - mails, 1)
+
+        def refused(email: str, code: str) -> AccountError:
+            with self.assertRaises(AccountError) as caught:
+                accounts.verify_recovery_code(email, code)
+            return caught.exception
+
+        wrong_known, wrong_unknown = refused(known, "12345678"), refused(unknown, "12345678")
+        self.assertEqual((wrong_known.kind, wrong_known.status, wrong_known.reason), (wrong_unknown.kind, wrong_unknown.status, wrong_unknown.reason))
+        for _ in range(4):
+            refused(known, "12345678")
+        locked = refused(known, self.recovery_code(known) or "")
+        self.assertEqual((locked.kind, locked.status, locked.reason), ("verification-invalid", 400, "verification_invalid"))
+        six = refused(known, "123456")
+        self.assertEqual((six.kind, six.reason), ("verification-invalid", "verification_invalid"))
+
+    def test_the_new_reasons_are_typed(self) -> None:
+        accounts, _ = self.fresh()
+
+        def expect(run: Any, kind: str, code: str, reason: str, status: int, *values: str) -> None:
+            with self.assertRaises(AccountError) as caught:
+                run()
+            error = caught.exception
+            self.assertEqual((error.kind, error.code, error.reason, error.status), (kind, code, reason, status))
+            self.assertRegex(error.request_id or "", r"^req-")
+            self.assertFalse(leaks(error, *values))
+
+        self.state.signup_open = False
+        try:
+            expect(lambda: accounts.sign_up("closed@example.test", PASSWORD, "Closed"), "signup-closed", "WIRE.ACCESS_DENIED", "signup_closed", 403, PASSWORD)
+            expect(lambda: accounts.check_email("closed@example.test"), "signup-closed", "WIRE.ACCESS_DENIED", "signup_closed", 403)
+            accounts.log_in(EMAIL, PASSWORD)
+            accounts.log_out()
+        finally:
+            self.state.signup_open = True
+        refuse = lambda route, status, code, reason: self.state.fail_next.__setitem__(route, (status, code, reason))  # noqa: E731
+        refuse("/auth/email/verification", 429, "WIRE.RATE_LIMITED", "rate_limited")
+        expect(lambda: accounts.request_password_recovery(EMAIL), "rate-limited", "WIRE.RATE_LIMITED", "rate_limited", 429, EMAIL)
+        refuse("/auth/password/verification", 429, "WIRE.RATE_LIMITED", "rate_limited")
+        expect(lambda: accounts.verify_recovery_code(EMAIL, "12345678"), "rate-limited", "WIRE.RATE_LIMITED", "rate_limited", 429, "12345678")
+        refuse("/auth/password", 429, "WIRE.RATE_LIMITED", "rate_limited")
+        expect(lambda: accounts.recover_password(EMAIL, "t" * 32, "An0therPassw0rd!"), "rate-limited", "WIRE.RATE_LIMITED", "rate_limited", 429,
+               "t" * 32, "An0therPassw0rd!")
+        refuse("/auth/password/verification", 429, "WIRE.RATE_LIMITED", "too_many_attempts")
+        expect(lambda: accounts.verify_recovery_code(EMAIL, "12345678"), "too-many-attempts", "WIRE.RATE_LIMITED", "too_many_attempts", 429)
+        accounts.log_in(EMAIL, PASSWORD)
+        refuse("/auth/email/verification", 429, "WIRE.RATE_LIMITED", "resend_too_soon")
+        expect(lambda: accounts.send_email_verification(), "resend-too-soon", "WIRE.RATE_LIMITED", "resend_too_soon", 429)
+        accounts.log_out()
+        refuse("/auth/email/verification", 404, "WIRE.NOT_FOUND", "unknown_route")
+        expect(lambda: accounts.request_password_recovery(EMAIL), "not-enabled", "WIRE.NOT_FOUND", "unknown_route", 404)
+        expect(lambda: accounts.sign_up("noname@example.test", PASSWORD), "invalid-input", "WIRE.BAD_VALUE", "name_required", 422, PASSWORD)
+        self.state.signup_takes_name = False
+        try:
+            start = len(self.state.log)
+            accounts.sign_up(f"nameless{start}@example.test", PASSWORD)
+            self.assertEqual(sorted(next(e for e in self.state.log[start:] if e["route"] == "/auth/signup")["body"]), ["email", "password"])
+            accounts.log_out()
+            expect(lambda: accounts.sign_up("withname@example.test", PASSWORD, "Named"), "invalid-input", "WIRE.BAD_VALUE", "unknown_field", 422)
+        finally:
+            self.state.signup_takes_name = True
+        refuse("/auth/signup", 422, "WIRE.BAD_VALUE", "account_invalid")
+        expect(lambda: accounts.sign_up("bad@example.test", PASSWORD, "Bad"), "invalid-input", "WIRE.BAD_VALUE", "account_invalid", 422, PASSWORD)
+        refuse("/auth/email/verification", 422, "WIRE.BAD_VALUE", "email_required")
+        expect(lambda: accounts.request_password_recovery("x@example.test"), "invalid-input", "WIRE.BAD_VALUE", "email_required", 422)
+        self.assertEqual(self.state.fail_next, {})
+
+    def test_recovery_helpers_validate_locally_and_api_key_mode_refuses_without_a_request(self) -> None:
+        accounts, _ = self.fresh()
+        before = len(self.state.log)
+        for call in (lambda: accounts.request_password_recovery(""), lambda: accounts.verify_recovery_code(EMAIL, ""),
+                     lambda: accounts.recover_password(EMAIL, "", "An0therPassw0rd!"), lambda: accounts.recover_password(EMAIL, "t", None),  # type: ignore[arg-type]
+                     lambda: accounts.request_password_recovery(None)):  # type: ignore[arg-type]
+            with self.assertRaises(AccountError) as local:
+                call()
+            self.assertEqual(local.exception.kind, "invalid-input")
+        self.assertEqual(len(self.state.log), before)
+        keyed = create_accounts(self.base, api_key="aipk_recovery0123456789")
+        for call in (lambda: keyed.request_password_recovery(EMAIL), lambda: keyed.verify_recovery_code(EMAIL, "12345678"),
+                     lambda: keyed.recover_password(EMAIL, "t" * 32, "An0therPassw0rd!")):
+            with self.assertRaises(AccountError) as refused:
+                call()
+            self.assertEqual(refused.exception.kind, "api-key-mode")
+        self.assertEqual(len(self.state.log), before)
+        broken = create_accounts(self.base, cookies=MemoryCookieStore(), transport=lambda *_: (200, [("content-type", "application/json")], b'{"ok":true}'))
+        with self.assertRaises(AccountError) as protocol:
+            broken.verify_recovery_code(EMAIL, "12345678")
+        self.assertEqual(protocol.exception.kind, "protocol")
+
+    def test_recovery_works_while_a_session_is_held_and_leaves_it_alone(self) -> None:
+        accounts, _ = self.fresh()
+        accounts.log_in(EMAIL, PASSWORD)
+        start = len(self.state.log)
+        accounts.request_password_recovery("someone-else@example.test")
+        sent = [e for e in self.state.log[start:] if e["route"] == "/auth/email/verification"]
+        self.assertEqual(len(sent), 1)
+        self.assertIsNone(sent[0]["bearer"])
+        self.assertTrue(accounts.signed_in)
         accounts.log_out()
 
 

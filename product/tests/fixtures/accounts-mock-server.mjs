@@ -1,6 +1,9 @@
-// An in-process HTTP server that reproduces the route contract of the MySQL credential adapter (crates/aip-service/src/mysql_auth.rs):
-// the statuses, the `{ok, code, reason}` refusals, the token reply and the refresh cookie's exact Set-Cookie form. It is shared by the
-// TypeScript and Python SDK tests, so both clients are checked against one wire. It is a test double: it stores plain values.
+// An in-process HTTP server that reproduces the route contract of the MySQL credential adapter (crates/aip-service/src/mysql_auth.rs)
+// and the PostgreSQL built-in provider's additions (crates/aip-service/src/pg_accounts.rs): the statuses, the `{ok, code, reason}`
+// refusals, the token reply and the refresh cookie's exact Set-Cookie form, the session-less recovery variants of the email and
+// password routes (eight digit codes; a request is the same 200 for every address), and the extra reasons `signup_closed`,
+// `resend_too_soon`, `rate_limited`, `email_required`, `name_required`. It is shared by the TypeScript and Python SDK tests, so both
+// clients are checked against one wire. It is a test double: it stores plain values.
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 
@@ -19,9 +22,18 @@ export async function startAccountsServer({ expiredStatus = 200 } = {}) {
   const access = new Map(); // access token -> { subject, family, expired }
   const actors = new Map(); // subject -> actor id the session route reports
   const log = [];
-  const stats = { reissues: 0, applyExecutions: 0, logins: 0 };
+  const stats = { reissues: 0, applyExecutions: 0, logins: 0, recoveryMails: 0 };
   const applied = new Map(); // idempotency key -> stored receipt
-  const control = { delayReissueMs: 0, actorOverride: new Map(), challenge: { code: null, attempts: 0 }, resetToken: null, counter: 0, failNextReissueWith: null };
+  const recovery = new Map(); // email -> { code, attempts } (the "mail": tests read the code here)
+  const recoveryTokens = new Map(); // email -> reset token
+  const control = {
+    delayReissueMs: 0, actorOverride: new Map(), challenge: { code: null, attempts: 0 }, resetToken: null, counter: 0, failNextReissueWith: null,
+    signupOpen: true,
+    /** false: the actor has no display name, so the service refuses a `name` like any other unknown field. */
+    signupTakesName: true,
+    /** route -> { status, code, reason }: the next call of that route is refused like this, once (rate limit, resend interval, ...). */
+    failNext: new Map(),
+  };
   let serial = 0;
 
   const mint = (subject, family) => {
@@ -67,18 +79,23 @@ export async function startAccountsServer({ expiredStatus = 200 } = {}) {
 
   async function auth(route, body, request) {
     const clear = { cookie: SET_COOKIE("", 0) };
+    const forced = control.failNext.get(route);
+    if (forced) { control.failNext.delete(route); return fail(forced.status, forced.code, forced.reason); }
     switch (route) {
       case "/auth/check-email": {
+        if (!control.signupOpen) return fail(403, "WIRE.ACCESS_DENIED", "signup_closed");
         if (!only(body, ["email"])) return fail(422, "WIRE.BAD_VALUE", "unknown_field");
         if (!validEmail(body.email)) return fail(422, "WIRE.BAD_VALUE", "email_invalid");
         const duplicate = users.has(body.email);
         return ok(200, { is_duplicate: duplicate, message: duplicate ? "이미 가입된 이메일입니다." : "사용 가능한 이메일입니다." });
       }
       case "/auth/signup": {
-        if (!only(body, ["email", "password", "name", "favorite_genres"])) return fail(422, "WIRE.BAD_VALUE", "unknown_field");
+        if (!control.signupOpen) return fail(403, "WIRE.ACCESS_DENIED", "signup_closed");
+        if (!only(body, control.signupTakesName ? ["email", "password", "name", "favorite_genres"] : ["email", "password", "favorite_genres"])) return fail(422, "WIRE.BAD_VALUE", "unknown_field");
         if (!validEmail(body.email)) return fail(422, "WIRE.BAD_VALUE", "email_invalid");
         if (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 128) return fail(422, "WIRE.BAD_VALUE", "password_length");
-        if (typeof body.name !== "string" || body.name.length < 2 || body.name.length > 10) return fail(422, "WIRE.BAD_VALUE", "name_length");
+        if (control.signupTakesName && typeof body.name !== "string") return fail(422, "WIRE.BAD_VALUE", "name_required");
+        if (control.signupTakesName && (body.name.length < 2 || body.name.length > 10)) return fail(422, "WIRE.BAD_VALUE", "name_length");
         if (users.has(body.email)) return fail(409, "WIRE.ALREADY_EXISTS", "duplicate_email");
         const id = `u${users.size + 1}`;
         users.set(body.email, { id, password: body.password, name: body.name });
@@ -116,6 +133,55 @@ export async function startAccountsServer({ expiredStatus = 200 } = {}) {
       }
       default:
     }
+    if (bearerOf(request) === null) {
+      // The session-less variants: the PostgreSQL provider reads "no bearer" as account recovery for the address in the body.
+      const address = () => {
+        if (typeof body.email !== "string") return fail(422, "WIRE.BAD_VALUE", "email_required");
+        return validEmail(body.email) ? null : fail(422, "WIRE.BAD_VALUE", "email_invalid");
+      };
+      switch (route) {
+        case "/auth/email/verification": {
+          if (!only(body, ["email"])) return fail(422, "WIRE.BAD_VALUE", "unknown_field");
+          const refused = address();
+          if (refused) return refused;
+          // The same 200 whether or not the address has an account; the mail only exists for a known address.
+          if (users.has(body.email)) {
+            recovery.set(body.email, { code: String(10_000_000 + (++control.counter * 7919) % 90_000_000), attempts: 0 });
+            stats.recoveryMails++;
+          }
+          return ok(200, { message: "인증번호가 발송되었습니다." });
+        }
+        case "/auth/password/verification": {
+          if (!only(body, ["email", "code"])) return fail(422, "WIRE.BAD_VALUE", "unknown_field");
+          const refused = address();
+          if (refused) return refused;
+          if (typeof body.code !== "string" || !/^([0-9]{6}|[0-9]{8})$/.test(body.code)) return fail(422, "WIRE.BAD_VALUE", "code_invalid");
+          const held = recovery.get(body.email);
+          // Wrong, locked and unknown address all answer alike: the route is no oracle.
+          if (!held || held.attempts >= 5 || held.code !== body.code) { if (held) held.attempts++; return fail(400, "WIRE.BAD_VALUE", "verification_invalid"); }
+          recovery.delete(body.email);
+          const token = randomBytes(16).toString("hex");
+          recoveryTokens.set(body.email, token);
+          return ok(200, { reset_token: token, message: "비밀번호 재설정 토큰이 생성되었습니다." });
+        }
+        case "/auth/password": {
+          if (!only(body, ["email", "reset_token", "new_password"])) return fail(422, "WIRE.BAD_VALUE", "unknown_field");
+          if (typeof body.reset_token !== "string" || body.reset_token === "") return fail(422, "WIRE.BAD_VALUE", "reset_token_required");
+          if (typeof body.new_password !== "string") return fail(422, "WIRE.BAD_VALUE", "password_required");
+          if (body.new_password.length < 8 || body.new_password.length > 128) return fail(422, "WIRE.BAD_VALUE", "password_length");
+          const refused = address();
+          if (refused) return refused;
+          const user = users.get(body.email);
+          if (!user || recoveryTokens.get(body.email) !== body.reset_token) return fail(400, "WIRE.BAD_VALUE", "reset_token_invalid");
+          recoveryTokens.delete(body.email);
+          user.password = body.new_password;
+          // Every session of the account ends, like `revoke_subject` and the raised `min_iat` floor.
+          for (const family of families.values()) if (family.subject === user.id) family.revoked = true;
+          return ok(200, { message: "비밀번호가 변경되었습니다." });
+        }
+        default:
+      }
+    }
     // The routes below act for a logged-in account: the bearer is verified first, like `caller()` in the adapter.
     const current = session(bearerOf(request));
     if (current.state !== "live") return fail(401, "WIRE.UNAUTHENTICATED", "token_invalid");
@@ -129,7 +195,7 @@ export async function startAccountsServer({ expiredStatus = 200 } = {}) {
       case "/auth/email/verify":
       case "/auth/password/verification": {
         if (!only(body, ["code"])) return fail(422, "WIRE.BAD_VALUE", "unknown_field");
-        if (typeof body.code !== "string" || !/^[0-9]{6}$/.test(body.code)) return fail(422, "WIRE.BAD_VALUE", "code_invalid");
+        if (typeof body.code !== "string" || !/^([0-9]{6}|[0-9]{8})$/.test(body.code)) return fail(422, "WIRE.BAD_VALUE", "code_invalid");
         if (control.challenge.attempts >= 5) return fail(429, "WIRE.RATE_LIMITED", "too_many_attempts");
         if (control.challenge.code === null || control.challenge.code !== body.code) { control.challenge.attempts++; return fail(400, "WIRE.BAD_VALUE", "verification_invalid"); }
         control.challenge.code = null;
@@ -188,6 +254,11 @@ export async function startAccountsServer({ expiredStatus = 200 } = {}) {
       } catch {
         reply = { status: 400, body: { ok: false, code: "WIRE.BAD_REQUEST" }, raw: true };
       }
+      if (route === "/__test/recovery-code") { // test control: the "mail" a recovery request sent to `email`, or null
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ ok: true, code: recovery.get(body?.email)?.code ?? null }));
+        return;
+      }
       if (route === "/__test/expire-all") { // test control, not part of the service: lets a client under test end its access token
         for (const entry of access.values()) entry.expired = true;
         response.writeHead(200, { "content-type": "application/json" });
@@ -214,7 +285,7 @@ export async function startAccountsServer({ expiredStatus = 200 } = {}) {
   const { port } = server.address();
   return {
     base: `http://127.0.0.1:${port}`,
-    log, stats, control, users, access, families, refresh,
+    log, stats, control, users, access, families, refresh, recovery,
     /** Every access token issued so far now answers as expired. */
     expireAll() { for (const entry of access.values()) entry.expired = true; },
     /** The next reissue of `from` yields a token of the account `to` (a principal change the client must not follow silently). */
