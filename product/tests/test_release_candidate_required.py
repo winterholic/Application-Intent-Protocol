@@ -354,12 +354,15 @@ class WorkflowStructureTest(unittest.TestCase):
         command = step.group()
         self.assertIn("run: node --test --test-concurrency=1", command)
         self.assertNotIn("continue-on-error:", command)
-        # The application-specific pure source-format compatibility check runs
-        # only in the required historical lane; native legacy cases remain.
-        for legacy in ("post-order-native.test.mjs", "post-order-topic-projection.test.mjs",
+        # The independent native intake lane conserves the former generic
+        # ordering assertions; the exact historical installer scenario stays.
+        self.assertNotIn("porting/flaskbb/tests/post-order-native.test.mjs", command)
+        self.assertIn("AIP_BIN: ${{ github.workspace }}/target/debug/aip", command)
+        self.assertIn("AIP_FLASKBB_TEST_PYTHON: ${{ runner.temp }}/flaskbb-ui/bin/python", command)
+        for legacy in ("post-order-installer-native.test.mjs", "post-order-topic-projection.test.mjs",
                        "post-order-pointer.test.mjs", "aip-read.test.mjs"):
             self.assertEqual(command.count(f"porting/flaskbb/tests/{legacy}"), 1, legacy)
-        for test in ("ordinary-artifact-projection-native.test.mjs",
+        for test in ("ordinary-uuid-intake-native.test.mjs", "ordinary-artifact-projection-native.test.mjs",
                      "ordinary-receipt-ledger-native.test.mjs", "ordinary-receipt-import-native.test.mjs",
                      "ordinary-depot-reconciliation-native.test.mjs", "ordinary-uuid-depot-import-native.test.mjs",
                      "ordinary-calibration-reference-native.test.mjs"):
