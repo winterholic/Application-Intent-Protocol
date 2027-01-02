@@ -430,6 +430,9 @@ fn read_section(facts: &Value, rf: &Value, wire: IdWire, definitions: bool) -> O
             // privacy-projected public catalog).
             value["definition"] = ex["report"].clone();
         }
+        if ex["report"]["filter"].is_array() {
+            value["filter"] = ex["report"]["filter"].clone();
+        }
         entry["report"] = value;
     }
     if let Some(shape) = window_shape(rf) {

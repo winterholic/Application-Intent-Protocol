@@ -49,9 +49,13 @@ fn read_entry(facts: &Value, descriptors: &Value, resource: &str) -> Option<Valu
     entry["filter"] = expose["filter"].clone();
     entry["sort"] = expose["sort"].clone();
     entry["budget"] = expose["budget"].clone();
-    // The typed shape of a report or window result is what a caller receives. How it is computed is not.
+    // A report's result shape and explicitly selected caller filter keys are public inputs.
+    // The underlying grouping, aggregation and policy definitions remain private.
     if descriptors[resource]["report"].is_object() {
         entry["report"] = without(&descriptors[resource]["report"], &["definition"]);
+        if expose["report"]["filter"].is_array() {
+            entry["report"]["filter"] = expose["report"]["filter"].clone();
+        }
     }
     if descriptors[resource]["window"].is_object() {
         entry["window"] = without(&descriptors[resource]["window"], &["definition"]);

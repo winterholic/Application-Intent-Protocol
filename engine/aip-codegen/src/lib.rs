@@ -695,6 +695,9 @@ fn generate_contract(facts: &Value, wire: IdWire) -> String {
                 writeln!(s, "      {name}: {};", ts_type(facts, &ty)).unwrap();
             }
             s.push_str("    };\n");
+            if ex["report"]["filter"].is_array() {
+                writeln!(s, "    reportFilter: {};", union(&ex["report"]["filter"])).unwrap();
+            }
         }
         if let Some(shape) = window_shape(rf) {
             s.push_str("    window: {\n      fields: {\n");

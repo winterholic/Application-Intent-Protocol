@@ -56,7 +56,11 @@
         "budget": { "$ref": "#/$defs/budget" },
         "report": {
           "type": "object", "required": ["maxRows", "fields"],
-          "properties": { "maxRows": { "type": "integer" }, "fields": { "$ref": "#/$defs/fields" } },
+          "properties": {
+            "maxRows": { "type": "integer" },
+            "fields": { "$ref": "#/$defs/fields" },
+            "filter": {"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","pattern":"^[^\\u0000-\\u0020.\\u007f]+\\.(eq|in|contains|prefix|gte|lte|gt|lt|isNull)(?![\\s\\S])"}}
+          },
           "not": { "required": ["definition"] }
         },
         "window": {

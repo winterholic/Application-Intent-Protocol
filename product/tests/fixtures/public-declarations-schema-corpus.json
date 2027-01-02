@@ -949,6 +949,253 @@
           "value": []
         }
       ]
+    },
+    {
+      "name": "report legacy omitted filter",
+      "expected": true,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {}
+          }
+        }
+      ]
+    },
+    {
+      "name": "report selected filters",
+      "expected": true,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {},
+            "filter": [
+              "status.eq",
+              "amount.isNull"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "report null filter",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {},
+            "filter": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "report empty declaration filter",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {},
+            "filter": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "report duplicate filter",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {},
+            "filter": [
+              "status.eq",
+              "status.eq"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "report relation filter",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {},
+            "filter": [
+              "owner.status.eq"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "report unknown operator",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {},
+            "filter": [
+              "status.fullText"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "report non-string filter",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {},
+            "filter": [
+              true
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "report incomplete filter",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {},
+            "filter": [
+              "status"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "report filter trailing newline",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {},
+            "filter": [
+              "status.eq\n"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "report filter whitespace",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {},
+            "filter": [
+              "bad field.eq"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "report non-array filter",
+      "expected": false,
+      "edits": [
+        {
+          "path": [
+            "resources",
+            "Folder",
+            "read",
+            "report"
+          ],
+          "value": {
+            "maxRows": 10,
+            "fields": {},
+            "filter": {
+              "status": "eq"
+            }
+          }
+        }
+      ]
     }
   ]
 }

@@ -13,6 +13,8 @@ export type ResourceShape = {
   readonly maxRows: number;
   /** Only resources with a declared grouped report have this result shape. */
   readonly report?: Record<string, unknown>;
+  /** Opt-in flat direct caller filter keys for this grouped report. */
+  readonly reportFilter?: string;
   /** Only resources with declared window projections have this shape (fields a request may select, window result types, partition keys). */
   readonly window?: {
     readonly fields: Record<string, unknown>;
@@ -37,7 +39,9 @@ export type ReportOptions<C extends ContractShape<C>, R extends keyof C> = {
   readonly limit?: number;
   readonly minCount?: number;
   readonly order?: "dimensions" | "countDesc" | ("sum" extends keyof ReportRow<C, R> ? "sumDesc" : never);
-};
+} & (C[R] extends { readonly reportFilter: infer K extends string }
+  ? { readonly filter?: readonly FilterForKey<C, R, Extract<K, C[R]["filter"]>>[] }
+  : {});
 export type WindowRoot<C extends ContractShape<C>> = {
   [R in keyof C & string]: C[R] extends { readonly root: true; readonly window: object } ? R : never
 }[keyof C & string];

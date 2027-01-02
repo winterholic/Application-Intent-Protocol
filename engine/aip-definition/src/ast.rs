@@ -139,6 +139,7 @@ pub struct ExposeRead {
     pub ref_ids: Vec<(String, Span)>,
     pub report: Vec<(String, Span)>,
     pub report_sum: Option<(String, Span)>,
+    pub report_filter: Vec<(String, Span)>,
     pub windows: Vec<WindowDecl>,
     pub relation_filter: Vec<(String, Span)>,
     pub relation_sort: Vec<(String, Span)>,
