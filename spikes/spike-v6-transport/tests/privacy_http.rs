@@ -1080,7 +1080,7 @@ async fn local_busy_erase_target_records_failure_then_retries_after_upload_commi
 /// PostgreSQL blocking graph, not a guessed timing window.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn erase_request_closes_before_physical_targets_and_fences_admitted_writes() {
-    let f = fixture_with(Setup { extensions: false, ..Setup::default() }).await;
+    let f = fixture_with(Setup { source: include_str!("fixtures/privacy_native.aip"), extensions: false, ..Setup::default() }).await;
     let (schema, infra) = (&f.schema, &f.infra);
     let facts: Value = f.db.query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton"), &[]).await.unwrap().get(0);
     let config: PrivacyConfig = serde_json::from_value(json!({
@@ -1253,7 +1253,7 @@ async fn erase_request_closes_before_physical_targets_and_fences_admitted_writes
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn export_get_rechecks_after_data_retrieval_and_before_delivery() {
     let gate = Arc::new(ExportResultGate::default());
-    let f = fixture_with(Setup { extensions: false, export_result_gate: Some(gate.clone()), ..Setup::default() }).await;
+    let f = fixture_with(Setup { source: include_str!("fixtures/privacy_native.aip"), extensions: false, export_result_gate: Some(gate.clone()), ..Setup::default() }).await;
     let artifact = post_as(f.addr, "other", "/privacy/export", &f.fp, json!({}), &[]).await;
     assert_eq!(artifact["ok"], true, "{artifact}");
     let control = post_as(f.addr, "owner", "/privacy/export", &f.fp, json!({}), &[]).await;
@@ -1297,7 +1297,7 @@ async fn concurrent_export_builders_use_fresh_state_under_repeatable_read_defaul
 }
 
 async fn export_quota_and_closure_under_isolation(default_isolation: &str) {
-    let f = fixture_with(Setup { extensions: false, ..Setup::default() }).await;
+    let f = fixture_with(Setup { source: include_str!("fixtures/privacy_native.aip"), extensions: false, ..Setup::default() }).await;
     let (schema, infra) = (&f.schema, &f.infra);
     let facts: Value = f.db.query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton"), &[]).await.unwrap().get(0);
     let runtime = PrivacyRuntime {
