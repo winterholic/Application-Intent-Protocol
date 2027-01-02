@@ -160,6 +160,17 @@ pub enum Consume {
     Unknown,
 }
 
+/// A live server-side session found by its cookie token. Times are Unix seconds from the database clock.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CookieSession {
+    pub family: String,
+    pub subject: String,
+    /// When the login happened: what a principal's revocation floor (`min_iat`) is compared with.
+    pub created_at: i64,
+    /// The sliding idle horizon, at most the absolute end.
+    pub expires_at: i64,
+}
+
 /// A stored account, as the login and recovery routes read it.
 pub struct Account {
     pub id: String,
@@ -496,6 +507,60 @@ impl PgAuthStore {
         )
         .await
         .map_err(dberr)
+    }
+
+    /// The live session of an opaque session-cookie token (`accounts.session.mode = "cookie"`), or `None` for a token that is unknown,
+    /// already used (a refresh token), expired by idleness, past the session's absolute end or revoked. The cookie token is the
+    /// `ACTIVE` row `open` made: its `expires_at` is the sliding idle horizon, so the same two tables serve both modes. A use that
+    /// finds less than `idle - slide_after` of the horizon left pushes it out to a full idle window again (never past the absolute
+    /// end); a fresher horizon is left alone so a busy client does not turn every request into a write.
+    pub async fn cookie_session(&self, db: &impl GenericClient, token: &str, slide_after_secs: i64) -> Result<Option<CookieSession>, Error> {
+        if token.is_empty() || token.len() > 256 {
+            return Ok(None);
+        }
+        let idle = i64::from(self.policy.idle_secs);
+        let row = db
+            .query_opt(
+                &format!(
+                    "SELECT t.family::text, s.subject, floor(extract(epoch FROM s.created_at))::bigint, \
+                            floor(extract(epoch FROM t.expires_at))::bigint, \
+                            t.expires_at < clock_timestamp() + (($2::bigint - $3::bigint) * interval '1 second') \
+                     FROM {} t JOIN {} s ON s.family = t.family \
+                     WHERE t.token_hash = $1 AND t.state = 'ACTIVE' AND s.revoked_at IS NULL \
+                       AND s.absolute_expires_at > clock_timestamp() AND t.expires_at > clock_timestamp()",
+                    self.t("aip_auth_refresh_tokens"),
+                    self.t("aip_auth_sessions")
+                ),
+                &[&digest(token), &idle, &slide_after_secs],
+            )
+            .await
+            .map_err(dberr)?;
+        let Some(row) = row else { return Ok(None) };
+        let mut session = CookieSession {
+            family: row.try_get(0).map_err(dberr)?,
+            subject: row.try_get(1).map_err(dberr)?,
+            created_at: row.try_get(2).map_err(dberr)?,
+            expires_at: row.try_get(3).map_err(dberr)?,
+        };
+        if row.try_get::<_, bool>(4).map_err(dberr)? {
+            let renewed = db
+                .query_opt(
+                    &format!(
+                        "UPDATE {} t SET expires_at = LEAST(clock_timestamp() + ($2::bigint * interval '1 second'), \
+                                (SELECT absolute_expires_at FROM {} WHERE family = t.family)) \
+                         WHERE t.token_hash = $1 AND t.state = 'ACTIVE' RETURNING floor(extract(epoch FROM t.expires_at))::bigint",
+                        self.t("aip_auth_refresh_tokens"),
+                        self.t("aip_auth_sessions")
+                    ),
+                    &[&digest(token), &idle],
+                )
+                .await
+                .map_err(dberr)?;
+            if let Some(renewed) = renewed {
+                session.expires_at = renewed.try_get(0).map_err(dberr)?;
+            }
+        }
+        Ok(Some(session))
     }
 
     /// Logout: ends the session that owns the presented token, whichever state the token is in. Returns whether a session ended.
