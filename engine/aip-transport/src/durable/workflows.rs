@@ -4,6 +4,8 @@
 use super::*;
 use aip_execution::workflow::{self as wf, Inst, Mode, Spec, State};
 
+mod compensation;
+
 /// A pass over one instance that cannot proceed backs off this long, so a poisoned instance does not spin.
 const RETRY_AFTER_MS: i64 = wf::WORKFLOW_PASS_BACKOFF_MS;
 /// Children are polled at this period while any is running. A signal or a cancel wakes the instance immediately.
@@ -13,6 +15,11 @@ const MAX_ROUNDS: usize = 8;
 
 pub(super) fn declared(facts: &Value) -> bool {
     facts["operations"].as_object().is_some_and(|ops| ops.values().any(|op| op.get("workflow").is_some_and(|w| !w.is_null())))
+}
+
+/// `run.compensation` of a workflow parent's status (FLOW-02), attached at the JSON level; absent when the run has none.
+pub(super) async fn attach_compensation(tx: &tokio_postgres::Transaction<'_>, s: &str, owner: &str, run: &mut Value) -> Result<()> {
+    compensation::attach_status(tx, s, owner, run).await
 }
 
 pub(super) fn spec_of(facts: &Value, operation: &str) -> Option<Spec> {
@@ -31,7 +38,9 @@ pub(super) async fn sweep(rt: &Runtime, facts: &Value, wire: IdWire) -> Result<(
             }
         }
     }
-    first_failure.map_or(Ok(()), Err)
+    // FLOW-02: the undo of runs that ended without success, in the same maintenance lane.
+    let compensation_failure = compensation::sweep(rt, facts, wire).await.err();
+    first_failure.or(compensation_failure).map_or(Ok(()), Err)
 }
 
 enum PassOutcome {
@@ -239,6 +248,7 @@ async fn advance(
         if let Some(finish) = plan.finish {
             let finish = crate::relational_jobs::checked_workflow_finish(facts, wire, &due.operation, finish);
             store.finish(tx, &due.run_id, &finish).await.map_err(store_error)?;
+            compensation::after_finish(tx, s, due, spec.as_ref(), &insts, &finish).await?;
             return Ok(());
         }
         // A refused child changes what is ready (it can trip failFast), so look again at once; otherwise poll while children

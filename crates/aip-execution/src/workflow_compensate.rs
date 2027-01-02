@@ -691,6 +691,21 @@ impl Store {
         Ok(changed == 1)
     }
 
+    /// The owner's principal works again (or an operator re-checked it): clear the hold so the head is tried once more.
+    pub async fn release_hold(&self, client: &impl GenericClient, run_id: &str) -> Result<bool, Error> {
+        let id = parse_id(run_id)?;
+        let changed = client
+            .execute(
+                &format!(
+                    "UPDATE {} SET hold=NULL,due_at=clock_timestamp(),updated_at=clock_timestamp() WHERE run_id=$1 AND state='PENDING' AND hold IS NOT NULL",
+                    self.table()
+                ),
+                &[&id],
+            )
+            .await?;
+        Ok(changed > 0)
+    }
+
     /// An operator recorded that the undo was handled by hand. Refused for a running row and for a finished one.
     pub async fn waive(&self, client: &impl GenericClient, run_id: &str, step: &str, operator: &str, reason: &str) -> Result<bool, Error> {
         let id = parse_id(run_id)?;

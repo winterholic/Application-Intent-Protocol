@@ -1,0 +1,65 @@
+actor principal
+operation job reserveStock {
+  input { orderId: Int }
+  output { holdId: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job releaseStock {
+  input { orderId: Int }
+  output { released: Bool }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job fetchItem {
+  input { n: Int }
+  output { len: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job bookAll {
+  input { orderId: Int; lens: List(Int,4) }
+  output { bookingId: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job cancelBooking {
+  input { bookingId: Int; lens: List(Int,4) }
+  output { cancelled: Bool }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job shipOrder {
+  input { orderId: Int }
+  output { trackingId: Int }
+  allow actor != null
+  effect none
+  deadline 30s
+  implementation "wf.strict"
+}
+operation job placeFlow {
+  input { orderId: Int; items: List(Int,4); approver: principal.Id }
+  output { trackingId: Int }
+  allow actor != null
+  effect none
+  workflow {
+    expire 1 hours
+    failure failFast
+    step reserve { operation reserveStock; with { orderId: input.orderId } }
+    step fan { after reserve; each input.items as item max 2; operation fetchItem; with { n: item } }
+    step book { after fan; operation bookAll; with { orderId: input.orderId; lens: fan.len } }
+    step confirm { after book; wait approve timeout 30s; payload { approved: Bool }; allow actor != null and actor.id = input.approver }
+    step ship { after confirm; operation shipOrder; with { orderId: input.orderId } }
+    result { trackingId: ship.trackingId }
+  }
+}

@@ -1303,7 +1303,11 @@ async fn request_in(
                     aip_execution::workflow::Store::new(s).map_err(store_error)?.wake(tx, &run.id).await.map_err(store_error)?;
                 }
                 run.output = None;
-                json!({"ok":true,"run":run})
+                let mut reply = json!({"ok":true,"run":run});
+                if workflows::declared(facts) {
+                    workflows::attach_compensation(tx, s, &owner, &mut reply["run"]).await?;
+                }
+                reply
             }
         }
         "/jobs/signal" => workflows::signal(tx, rt, facts, wire, s, grant, body).await?,
