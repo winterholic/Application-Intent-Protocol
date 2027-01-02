@@ -17,7 +17,7 @@ const binding = {
 const QUERY = { read: "Entry", select: ["id"] };
 const shape = entry => ({
   route: entry.route,
-  cookie: entry.cookie === null ? null : /^aip_session=[0-9a-f]{64}$/.test(entry.cookie) ? "session" : "other",
+  cookie: entry.cookie === null ? null : /^__Host-aip_session=[0-9a-f]{64}$/.test(entry.cookie) ? "session" : "other",
   marker: entry.marker,
   bearer: entry.bearer,
   body: entry.body,
@@ -70,8 +70,8 @@ test("TypeScript and Python cookie-mode account clients send the same requests a
     assert.deepEqual(JSON.parse(JSON.stringify(tsTranscript)), pyTranscript);
     assert.deepEqual(ts.log.map(shape), py.log.map(shape));
     assert.ok(ts.log.every(entry => entry.sdk.startsWith("typescript/")) && py.log.every(entry => entry.sdk.startsWith("python/")));
-    // The scenario really exercised the interesting paths, and every request, the login included, carries the marker.
-    assert.ok(ts.log.every(entry => entry.marker === "1" && entry.bearer === null), "every request is marked and none carries a bearer");
+    // The scenario really exercised the interesting paths, and a request carries the marker exactly when it carries the cookie.
+    assert.ok(ts.log.every(entry => entry.bearer === null && (entry.cookie === null) === (entry.marker === null)), "a call is marked exactly when it carries the cookie; none has a bearer");
     const kinds = tsTranscript.map(item => item.kind ?? "ok");
     assert.deepEqual(kinds, ["ok", "signed-out", "invalid-credentials", "ok", "ok", "ok", "ok", "ok", "verification-invalid", "ok", "session-ended",
       "ok", "signed-out", "ok", "ok", "ok", "principal-changed", "ok"]);

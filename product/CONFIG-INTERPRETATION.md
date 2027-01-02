@@ -200,7 +200,7 @@
 | `accounts.session.refresh_idle_secs` | default `604800` | refused | leaf | at least 60; not above refresh_absolute_secs |  |  |
 | `accounts.session.refresh_absolute_secs` | default `2592000` | refused | leaf | at least refresh_idle_secs, at most 365 days |  |  |
 | `accounts.session.cookie` | default `every key at its default` | refused | per-key |  |  |  |
-| `accounts.session.cookie.name` | default `"refresh_token"` | refused | leaf | default aip_session in cookie mode; ASCII letters, digits, _ and - |  |  |
+| `accounts.session.cookie.name` | default `"refresh_token"` | refused | leaf | default __Host-aip_session in cookie mode (aip_session when secure is off); ASCII letters, digits, _ and - |  |  |
 | `accounts.session.cookie.path` | default `"/auth"` | refused | leaf | default / in cookie mode, where nothing else is accepted; starts with /, no control characters, ; or space |  |  |
 | `accounts.session.cookie.secure` | default `true` | refused | leaf | false is accepted only together with insecure_loopback_test | 안전 기본값 해제(explicit-false): refresh cookie에 Secure 속성이 붙지 않음(loopback 시험 전용) |  |
 | `accounts.session.cookie.insecure_loopback_test` | default `false` | refused | leaf | only meaningful with secure=false | 안전 기본값 해제(explicit-true): Secure 없는 cookie를 허용하는 loopback 시험 표시가 켜짐 |  |

@@ -40,7 +40,15 @@ resource Note {
 struct Reply {
     status: u16,
     headers: std::collections::HashMap<String, String>,
+    /// Every header line as received, lowercase names, in order: a map hides a header that was sent twice.
+    lines: Vec<(String, String)>,
     body: Value,
+}
+
+impl Reply {
+    fn count(&self, name: &str) -> usize {
+        self.lines.iter().filter(|(line, _)| line == name).count()
+    }
 }
 
 async fn http(address: &str, path: &str, headers: &[(&str, &str)], body: &Value) -> Reply {
@@ -60,8 +68,10 @@ async fn http_as(address: &str, method: &str, path: &str, headers: &[(&str, &str
     let (head, body) = response.split_once("\r\n\r\n").expect("HTTP response");
     let mut lines = head.lines();
     let status = lines.next().unwrap().split_whitespace().nth(1).unwrap().parse().unwrap();
-    let headers = lines.filter_map(|line| line.split_once(": ")).map(|(name, value)| (name.to_ascii_lowercase(), value.to_owned())).collect();
-    Reply { status, headers, body: serde_json::from_str(body).unwrap_or(Value::Null) }
+    let lines: Vec<(String, String)> =
+        lines.filter_map(|line| line.split_once(": ")).map(|(name, value)| (name.to_ascii_lowercase(), value.to_owned())).collect();
+    let headers = lines.iter().cloned().collect();
+    Reply { status, headers, lines, body: serde_json::from_str(body).unwrap_or(Value::Null) }
 }
 
 /// A recording stand-in for the mail provider: every JSON body it is sent is kept, and it answers 200.
@@ -161,12 +171,17 @@ struct Fixture {
 impl Fixture {
     /// `accounts` is merged over a base declaration that opens signup and names the mail provider.
     async fn start(accounts: Value) -> Self {
+        Self::start_with(accounts, APP, json!({})).await
+    }
+
+    /// `app` replaces the declaration; `top` is merged into the top level of `service.json` (for example `rest_routes`).
+    async fn start_with(accounts: Value, app: &str, top: Value) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let schema = format!("aip_pgacct_{}", uuid::Uuid::new_v4().simple());
         let infra = aip_execution::infrastructure_schema(&schema).unwrap();
         let mailer = Mailer::start().await;
         let file = dir.path().join("app.aip");
-        std::fs::write(&file, APP).unwrap();
+        std::fs::write(&file, app).unwrap();
         let signing = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
         let external_key = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
         std::fs::write(dir.path().join("signing.pem"), signing.to_pkcs8_pem(LineEnding::LF).unwrap().as_bytes()).unwrap();
@@ -191,9 +206,7 @@ impl Fixture {
             }
         }
         let config = dir.path().join("service.json");
-        std::fs::write(
-            &config,
-            json!({
+        let mut service = json!({
                 "schema": schema, "database_url_env": "AIP_TEST_DATABASE", "listen": "127.0.0.1:0", "wire": "decimal", "rate_limit": null,
                 "allowed_origins": [ORIGIN],
                 "auth": {"issuer": ISSUER, "audience": AUDIENCE, "jwks": {"kind": "file", "path": "jwks.json"}},
@@ -201,10 +214,9 @@ impl Fixture {
                     {"name": "mail_send", "url": format!("http://127.0.0.1:{}/send", mailer.port), "method": "POST", "timeout_ms": 3000,
                      "max_request_bytes": 4096, "max_response_bytes": 4096, "allow_loopback": true}]},
                 "accounts": declaration,
-            })
-            .to_string(),
-        )
-        .unwrap();
+        });
+        service.as_object_mut().unwrap().extend(top.as_object().unwrap().clone());
+        std::fs::write(&config, service.to_string()).unwrap();
         let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
         let mut fixture = Self {
             _dir: dir,
@@ -1053,7 +1065,7 @@ fn cookie_mode(extra: Value) -> Value {
 
 fn session_of(reply: &Reply) -> String {
     set_cookie(reply)
-        .strip_prefix("aip_session=")
+        .strip_prefix("__Host-aip_session=")
         .unwrap_or_else(|| panic!("a session cookie: {}", set_cookie(reply)))
         .split(';')
         .next()
@@ -1064,7 +1076,7 @@ fn session_of(reply: &Reply) -> String {
 impl Fixture {
     /// An `/auth/*` request in cookie mode: the session cookie and the marker header are each optional.
     async fn session_auth(&self, path: &str, body: Value, cookie: Option<&str>, marker: bool) -> Reply {
-        let cookie = cookie.map(|value| format!("aip_session={value}"));
+        let cookie = cookie.map(|value| format!("__Host-aip_session={value}"));
         let mut headers = vec![("Content-Type", "application/json"), ("Origin", ORIGIN)];
         if let Some(cookie) = cookie.as_deref() {
             headers.push(("Cookie", cookie));
@@ -1084,7 +1096,7 @@ impl Fixture {
 
     /// A read as the session cookie alone, with the marker header.
     async fn cookie_notes(&self, cookie: &str) -> Reply {
-        let header = format!("aip_session={cookie}");
+        let header = format!("__Host-aip_session={cookie}");
         self.read_with(&[("Cookie", &header), ("X-AIP-Session", "1")]).await
     }
 
@@ -1131,10 +1143,10 @@ async fn a_session_cookie_authenticates_service_requests_only_with_the_session_h
     // The browser keeps the cookie for the session's absolute life; the server decides idleness (30 days by default).
     assert!(attributes.contains("Max-Age=2592000"), "{attributes}");
     assert!(!signup.body.to_string().contains(&cookie), "the credential is only in the cookie");
-    // Only its digest is stored, in the session tables the refresh mode uses.
+    // Only its digest is stored, in the session tables the refresh mode uses, under the cookie's own digest domain.
     assert_eq!(
         fx.scalar(&format!(
-            "SELECT count(*)::text FROM {{infra}}.aip_auth_refresh_tokens WHERE token_hash = sha256('{cookie}'::bytea) AND state = 'ACTIVE'"
+            "SELECT count(*)::text FROM {{infra}}.aip_auth_refresh_tokens WHERE token_hash = sha256(('aip-session-cookie:' || '{cookie}')::bytea) AND state = 'ACTIVE'"
         ))
         .await,
         "1"
@@ -1151,7 +1163,7 @@ async fn a_session_cookie_authenticates_service_requests_only_with_the_session_h
     assert_eq!(bodies(&fx.notes(&fx.external_token(&subject)).await), ["mine"], "the same bound principal is authorized identically by a token");
 
     // CSRF: a cookie without the header is not a credential. The request is the anonymous one, never the account's.
-    let header = format!("aip_session={cookie}");
+    let header = format!("__Host-aip_session={cookie}");
     assert_anonymous(&fx.read_with(&[("Cookie", &header)]).await, "a cookie without the session header");
     for wrong in ["0", "true", ""] {
         assert_anonymous(&fx.read_with(&[("Cookie", &header), ("X-AIP-Session", wrong)]).await, "a session header that is not 1");
@@ -1298,7 +1310,7 @@ async fn logout_password_change_reset_and_disabling_end_cookie_sessions_like_tok
     assert_eq!(bodies(&fx.cookie_notes(&three).await), ["n"], "an unmarked logout changed nothing");
     let out = fx.session_auth("/auth/logout", json!({}), Some(&three), true).await;
     assert_eq!((out.status, &out.body["ok"]), (200, &json!(true)), "{}", out.body);
-    assert!(set_cookie(&out).starts_with("aip_session=;") && set_cookie(&out).contains("Max-Age=0"), "{}", set_cookie(&out));
+    assert!(set_cookie(&out).starts_with("__Host-aip_session=;") && set_cookie(&out).contains("Max-Age=0"), "{}", set_cookie(&out));
     assert_refused(&fx.cookie_notes(&three).await, "logged out");
     assert_eq!(fx.session_auth("/auth/reissue", json!({}), Some(&three), true).await.status, 401);
     assert_eq!(fx.session_auth("/auth/logout", json!({}), Some(&three), true).await.status, 200, "logging out twice is the same answer");
@@ -1380,7 +1392,7 @@ async fn token_mode_is_unaffected_by_session_cookies_and_the_session_header() {
     assert!(set_cookie(&signup).starts_with("refresh_token=") && set_cookie(&signup).contains("Path=/auth"), "{}", set_cookie(&signup));
 
     // A cookie, even the live refresh token under any name, and the session header are no credential on a service route.
-    for name in ["refresh_token", "aip_session"] {
+    for name in ["refresh_token", "aip_session", "__Host-aip_session"] {
         let header = format!("{name}={refresh}");
         assert_anonymous(&fx.read_with(&[("Cookie", &header), ("X-AIP-Session", "1")]).await, "a cookie is not a credential in token mode");
     }
@@ -1418,5 +1430,164 @@ async fn token_mode_is_unaffected_by_session_cookies_and_the_session_header() {
     .await;
     assert_eq!(marked.status, 200, "{}", marked.body);
     assert!(marked.body["access_token"].is_string() && marked.body["token_type"] == "Bearer", "{}", marked.body);
+    fx.finish().await;
+}
+
+/// The declaration with a public create on `Note`, so a REST alias (`/rest/notes`) exists and its preflight branch can be exercised.
+const APP_REST: &str = r#"
+resource Member {
+  fields { id: Id; email: Text; name: Text }
+  rows read when true
+  expose read { select id, name; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+}
+actor Member
+resource Note {
+  fields { id: Id; owner: Member; body: Text }
+  rows read when owner = actor
+  expose read { select id, body; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+  expose create { allow owner = actor; fields owner, body }
+}
+"#;
+
+fn rest_notes() -> Value {
+    json!({"rest_routes": [{"kind": "create", "path": "/rest/notes", "resource": "Note"}]})
+}
+
+/// One preflight, asking for the session header when `marker` is set.
+async fn preflight(fx: &Fixture, path: &str, marker: bool) -> Reply {
+    // A REST write alias takes an idempotency key; the general routes do not.
+    let key = if path.starts_with("/rest/") { ", idempotency-key" } else { "" };
+    let asked = if marker { format!("content-type, x-aip-session{key}") } else { format!("content-type{key}") };
+    http_as(
+        &fx.address,
+        "OPTIONS",
+        path,
+        &[("Origin", ORIGIN), ("Access-Control-Request-Method", "POST"), ("Access-Control-Request-Headers", &asked)],
+        &json!({}),
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_credentials_grant_is_one_header_on_every_cookie_mode_reply_and_absent_elsewhere() {
+    let fx = Fixture::start_with(cookie_mode(json!({})), APP_REST, rest_notes()).await;
+    let signup = fx.signup("cors@example.com").await;
+    let cookie = session_of(&signup);
+    // A browser refuses `true, true`: each reply names the grant and the origin exactly once, in both preflight branches, on the
+    // `/auth/*` routes and on the real service reply.
+    for path in ["/read", "/rest/notes", "/auth/login"] {
+        let reply = preflight(&fx, path, true).await;
+        assert_eq!(reply.status, 200, "{path}: {}", reply.body);
+        assert_eq!(reply.body["ok"], true, "{path}: {}", reply.body);
+        assert_eq!(reply.count("access-control-allow-credentials"), 1, "{path}: {:?}", reply.lines);
+        assert_eq!(reply.headers["access-control-allow-credentials"], "true", "{path}");
+        assert_eq!(reply.count("access-control-allow-origin"), 1, "{path}: {:?}", reply.lines);
+        assert!(reply.headers["access-control-allow-headers"].contains("x-aip-session"), "{path}: {:?}", reply.headers);
+    }
+    let header = format!("__Host-aip_session={cookie}");
+    let real = fx.read_with(&[("Cookie", &header), ("X-AIP-Session", "1")]).await;
+    assert_eq!(real.count("access-control-allow-credentials"), 1, "{:?}", real.lines);
+    assert_eq!(real.count("access-control-allow-origin"), 1, "{:?}", real.lines);
+    let refused = fx.read_with(&[("Cookie", &header), ("X-AIP-Session", "1"), ("Authorization", "Bearer nonsense")]).await;
+    assert_eq!(refused.count("access-control-allow-credentials"), 1, "a refusal carries it once too: {:?}", refused.lines);
+    let login = fx.login("cors@example.com", PASSWORD).await;
+    assert_eq!(login.count("access-control-allow-credentials"), 1, "{:?}", login.lines);
+    fx.finish().await;
+
+    // Token mode (and so every deployment without `accounts`) has no grant on service routes, no marker header and the preflight it always had.
+    let fx = Fixture::start_with(json!({}), APP_REST, rest_notes()).await;
+    let signup = fx.signup("plain@example.com").await;
+    let access = access_of(&signup);
+    for path in ["/read", "/rest/notes"] {
+        let reply = preflight(&fx, path, false).await;
+        assert_eq!(reply.body["ok"], true, "{path}: {}", reply.body);
+        assert_eq!(reply.count("access-control-allow-credentials"), 0, "{path}: {:?}", reply.lines);
+        assert!(!reply.headers["access-control-allow-headers"].contains("x-aip-session"), "{path}: {:?}", reply.headers);
+        let marked = preflight(&fx, path, true).await;
+        assert_eq!(marked.body["code"], "WIRE.BAD_REQUEST", "{path}: the marker header is not offered: {}", marked.body);
+    }
+    let real = fx.notes(&access).await;
+    assert_eq!((real.count("access-control-allow-credentials"), real.count("set-cookie")), (0, 0), "{:?}", real.lines);
+    assert_eq!(preflight(&fx, "/auth/login", false).await.count("access-control-allow-credentials"), 1, "the refresh routes keep their grant, once");
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dead_session_cookie_is_cleared_and_does_not_lock_its_holder_out_of_recovery() {
+    let fx = Fixture::start(cookie_mode(json!({"mail": {"integration": "mail_send", "max_attempts": 3, "resend_interval_secs": 1}}))).await;
+    let email = "stuck@example.com";
+    let signup = fx.signup(email).await;
+    let live = session_of(&signup);
+    // A well-formed cookie that names no session (idle end, a logout elsewhere, a reset): every route that the cookie would authenticate
+    // answers as a refused session and clears it once; the unmarked request, which never used the cookie, does not.
+    let dead = "ab".repeat(32);
+    let dead_cookie = format!("__Host-aip_session={dead}");
+    let refused = fx.read_with(&[("Cookie", &dead_cookie), ("X-AIP-Session", "1")]).await;
+    assert_eq!(refused.body["code"], "WIRE.UNAUTHENTICATED", "{}", refused.body);
+    assert_eq!(refused.count("set-cookie"), 1, "{:?}", refused.lines);
+    let clearing = set_cookie(&refused);
+    assert!(clearing.starts_with("__Host-aip_session=;") && clearing.contains("Max-Age=0") && clearing.contains("Path=/;"), "{clearing}");
+    assert!(clearing.contains("Secure") && clearing.contains("HttpOnly"), "{clearing}");
+    let unmarked = fx.read_with(&[("Cookie", &dead_cookie)]).await;
+    assert_anonymous(&unmarked, "no marker, so the cookie was never used");
+    assert_eq!(unmarked.count("set-cookie"), 0, "{:?}", unmarked.lines);
+    let fine = fx.cookie_notes(&live).await;
+    assert_eq!((fine.status, fine.count("set-cookie")), (200, 0), "a live session is not touched: {:?}", fine.lines);
+
+    // The routes that work without a session treat a dead cookie as no cookie, so a forgetful user can still recover the account.
+    let marked = |body: Value, path: &'static str| {
+        let fx = &fx;
+        let header = dead_cookie.clone();
+        async move {
+            http(
+                fx.address.as_str(),
+                path,
+                &[("Content-Type", "application/json"), ("Origin", ORIGIN), ("Cookie", &header), ("X-AIP-Session", "1")],
+                &body,
+            )
+            .await
+        }
+    };
+    let request = marked(json!({"email": email}), "/auth/email/verification").await;
+    assert_eq!((request.status, request.body["ok"].as_bool()), (200, Some(true)), "{}", request.body);
+    assert!(set_cookie(&request).contains("Max-Age=0"), "the dead cookie is cleared: {:?}", request.lines);
+    fx.mailer.wait_for(email, 1).await;
+    let code = fx.mailer.code_for(email);
+    assert_eq!(code.len(), 8, "the session-less variant ran: {code}");
+    let exchanged = marked(json!({"email": email, "code": code}), "/auth/password/verification").await;
+    assert_eq!(exchanged.status, 200, "{}", exchanged.body);
+    let token = exchanged.body["reset_token"].as_str().unwrap().to_owned();
+    let reset = marked(json!({"email": email, "reset_token": token, "new_password": "an0ther horse battery"}), "/auth/password").await;
+    assert_eq!(reset.status, 200, "{}", reset.body);
+    // A route that needs a session still refuses, and clears.
+    let verify = marked(json!({"code": "123456"}), "/auth/email/verify").await;
+    assert_eq!((verify.status, verify.body["reason"].as_str()), (401, Some("token_invalid")), "{}", verify.body);
+    assert!(set_cookie(&verify).contains("Max-Age=0"), "{:?}", verify.lines);
+    // The reset ended the live session as well, so the same happens for its cookie.
+    let ended = fx.cookie_notes(&live).await;
+    assert_eq!(ended.body["code"], "WIRE.UNAUTHENTICATED", "{}", ended.body);
+    assert_eq!(ended.count("set-cookie"), 1);
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cookie_session_is_stored_under_its_own_digest_domain_so_it_is_no_refresh_token() {
+    let fx = Fixture::start(cookie_mode(json!({}))).await;
+    let signup = fx.signup("domain@example.com").await;
+    let cookie = session_of(&signup);
+    // The stored digest is of the cookie domain: after a switch back to token mode the value matches no refresh token row (the refresh
+    // path digests the presented value plainly), and a refresh token is no cookie here.
+    assert_eq!(
+        fx.scalar(&format!("SELECT count(*)::text FROM {{infra}}.aip_auth_refresh_tokens WHERE token_hash = sha256('{cookie}'::bytea)")).await,
+        "0",
+        "the plain digest, the refresh token one, does not match"
+    );
+    assert_eq!(
+        fx.scalar(&format!(
+            "SELECT count(*)::text FROM {{infra}}.aip_auth_refresh_tokens WHERE token_hash = sha256(('aip-session-cookie:' || '{cookie}')::bytea) AND state = 'ACTIVE'"
+        ))
+        .await,
+        "1"
+    );
     fx.finish().await;
 }

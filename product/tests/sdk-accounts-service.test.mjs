@@ -460,7 +460,7 @@ test("cookie mode, TypeScript: login, a read with the cookie alone as the accoun
     assert.deepEqual(Object.keys(session), ["expiresAt"]);
     assert.equal(accounts.accessToken(), null);
     const jar = store.load();
-    assert.deepEqual([jar.name, jar.path, jar.value.length], ["aip_session", "/", 64]);
+    assert.deepEqual([jar.name, jar.path, jar.value.length], ["__Host-aip_session", "/", 64]);
     const ivan = counted(cookieService, { session: "cookie" });
     await ivan.accounts.signUp({ email: other, password: PASSWORD, name: "Ivan" });
     cookieService.sql(`INSERT INTO {schema}.note(owner_id, body) VALUES (${cookieService.actorOf(email)}, 'hana-note'), (${cookieService.actorOf(other)}, 'ivan-note')`);
@@ -558,7 +558,7 @@ out["resume_after_logout"] = create_accounts(base, cookies=jar, session="cookie"
 print(json.dumps(out))
 `);
     const out = JSON.parse(await runAsync("python3", ["-I", script, cookieService.base, email, PASSWORD]));
-    assert.deepEqual(out, { login: ["expiresAt"], token: null, cookie: ["aip_session", "/", 64], first: ["jun-note"], status: ["expiresAt"], resumed: ["expiresAt"],
+    assert.deepEqual(out, { login: ["expiresAt"], token: null, cookie: ["__Host-aip_session", "/", 64], first: ["jun-note"], status: ["expiresAt"], resumed: ["expiresAt"],
       after_logout: "principal-changed", resume_after_logout: null });
   } finally {
     await cookieService.stop();

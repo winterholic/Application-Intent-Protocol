@@ -1,13 +1,13 @@
 // An in-process HTTP server that reproduces the wire of a service running `accounts.session.mode = "cookie"`
 // (crates/aip-service/src/pg_accounts.rs, engine/aip-transport/src/session_cookie.rs): login and signup answer `{ok, token_type: "Cookie",
-// expires_at}` and set one HttpOnly `aip_session` cookie for the whole service; no access token exists. A cookie is a credential for a
+// expires_at}` and set one HttpOnly `__Host-aip_session` cookie for the whole service; no access token exists. A cookie is a credential for a
 // request only together with the header `X-AIP-Session: 1`; without it the request is the anonymous one. `/auth/reissue` is the session
 // status check, `/auth/logout` and the mailbox routes act for the session, and a dead cookie with the marker is refused. It is a test
 // double: it stores plain values and implements only what the SDK tests use.
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 
-const NAME = "aip_session";
+const NAME = "__Host-aip_session";
 const SET_COOKIE = (value, maxAge) => `${NAME}=${value}; Max-Age=${maxAge}; Path=/; HttpOnly; Secure; SameSite=Lax`;
 const ROUTES = new Set(["/auth/check-email", "/auth/signup", "/auth/login", "/auth/reissue", "/auth/logout", "/auth/email/verification",
   "/auth/email/verify", "/auth/password/verification", "/auth/password"]);

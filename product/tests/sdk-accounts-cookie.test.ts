@@ -36,15 +36,17 @@ test("login keeps one session cookie for the whole service, returns no token and
   assert.equal(accounts.accessToken(), null, "there is no access token to hand out");
   assert.equal(accounts.expiresAt, session.expiresAt);
   const cookie = store.load() as RefreshCookie;
-  assert.deepEqual({ name: cookie.name, path: cookie.path, secure: cookie.secure, length: cookie.value.length }, { name: "aip_session", path: "/", secure: true, length: 64 });
+  assert.deepEqual({ name: cookie.name, path: cookie.path, secure: cookie.secure, length: cookie.value.length }, { name: "__Host-aip_session", path: "/", secure: true, length: 64 });
   const client = await accounts.connect(binding);
   assert.deepEqual((await client.read(query)).rows, [{ id: 1001 }], "the cookie alone is the account's credential");
   await accounts.reissue();
   const sent = server.log.slice(start) as any[];
-  assert.ok(sent.every(entry => entry.marker === "1"), "every request carries the session header");
+  // A call carries the session header exactly when it acts with the session cookie: login, signup and recovery carry neither.
+  assert.ok(sent.every(entry => (entry.cookie === null) === (entry.marker === null) && (entry.cookie === null || entry.marker === "1")), "marker and cookie go together");
+  assert.equal(sent.find(entry => entry.route === "/auth/login").marker, null);
   assert.ok(sent.every(entry => entry.bearer === null), "no request carries a bearer");
   assert.equal(sent.find(entry => entry.route === "/auth/login").cookie, null, "login does not send a cookie");
-  for (const route of ["/session", "/read", "/auth/reissue"]) assert.match(sent.find(entry => entry.route === route).cookie, /^aip_session=[0-9a-f]{64}$/, route);
+  for (const route of ["/session", "/read", "/auth/reissue"]) assert.match(sent.find(entry => entry.route === route).cookie, /^__Host-aip_session=[0-9a-f]{64}$/, route);
   assert.ok(sent.every(entry => entry.sdk?.startsWith("typescript/")));
   await accounts.logOut();
 });
@@ -117,7 +119,7 @@ test("logout ends the session on the server and retires connected clients; a new
   await accounts.logOut();
   const out = server.log.slice(mark).find((entry: any) => entry.route === "/auth/logout") as any;
   assert.equal(out.marker, "1");
-  assert.equal(out.cookie, `aip_session=${cookie}`);
+  assert.equal(out.cookie, `__Host-aip_session=${cookie}`);
   assert.equal(accounts.signedIn, false);
   assert.equal(store.load(), undefined);
   assert.equal(server.sessions.get(cookie).revoked, true);
@@ -138,7 +140,7 @@ test("the account routes act with the cookie, and a dead session on them is a si
   await accounts.verifyEmail({ code: "123456" });
   const sent = server.log.slice(mark) as any[];
   assert.deepEqual(sent.map(entry => entry.route), ["/auth/email/verification", "/auth/email/verify"]);
-  assert.ok(sent.every(entry => /^aip_session=[0-9a-f]{64}$/.test(entry.cookie) && entry.marker === "1" && entry.bearer === null));
+  assert.ok(sent.every(entry => /^__Host-aip_session=[0-9a-f]{64}$/.test(entry.cookie) && entry.marker === "1" && entry.bearer === null));
   await assert.rejects(accounts.verifyEmail({ code: "000000" }), (error: any) => error.kind === "verification-invalid");
   assert.equal(accounts.signedIn, true, "a wrong code does not end the session");
   await fetch(`${server.base}/__test/end-sessions`, { method: "POST", body: "{}" });
@@ -167,7 +169,19 @@ test("the mode of the client must match the service", async () => {
   assert.throws(() => createAccounts({ base: server.base, session: "cookie", apiKey: "aipk_parity0123456789" }), (error: any) => error.kind === "api-key-mode");
 });
 
-test("in a browser the cookie travels by credentials: include and every call carries the header", async () => {
+test("a dead cookie does not make login or recovery look like a refused session", async () => {
+  const { accounts } = fresh();
+  await accounts.logIn({ email: EMAIL, password: PASSWORD });
+  await fetch(`${server.base}/__test/end-sessions`, { method: "POST", body: "{}" });
+  const mark = server.log.length;
+  const asked = await accounts.requestPasswordRecovery({ email: EMAIL }).catch(error => error);
+  // The double has no recovery; what matters is what the client sent: no cookie and no marker, so the server reads it as anonymous.
+  assert.ok(asked instanceof AccountError && asked.reason === "email_required", String(asked?.reason ?? asked));
+  const sent = server.log.slice(mark) as any[];
+  assert.deepEqual(sent.map(entry => [entry.route, entry.cookie, entry.marker]), [["/auth/email/verification", null, null]]);
+});
+
+test("in a browser the cookie travels by credentials: include and every session call carries the header", async () => {
   const calls: { url: string; init: RequestInit & { headers: Record<string, string> } }[] = [];
   const reply = (body: unknown, extra: Record<string, string> = {}) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", ...extra } });
   const stub = (async (url: string, init: any) => {
@@ -185,7 +199,7 @@ test("in a browser the cookie travels by credentials: include and every call car
   assert.ok(calls.length >= 4);
   for (const { url, init } of calls) {
     assert.equal(init.credentials, "include", url);
-    assert.equal(init.headers["x-aip-session"], "1", url);
+    assert.equal(init.headers["x-aip-session"], url.endsWith("/auth/login") ? undefined : "1", url);
     assert.equal(init.headers.cookie, undefined, `${url}: the browser attaches the HttpOnly cookie, the script never sees it`);
     assert.equal(init.headers.authorization, undefined, url);
   }

@@ -471,7 +471,9 @@ class Accounts:
         headers = {"content-type": "application/json", "x-aip-sdk": SDK_IDENTITY}
         if bearer:
             headers["authorization"] = f"Bearer {bearer}"
-        if self._cookie_mode:
+        # Only a call that acts for the cookie session carries the marker. Login, signup and the session-less recovery routes do not: a dead
+        # cookie (idle end, reset elsewhere) must not make the server read them as a refused session.
+        if self._cookie_mode and cookie:
             headers["x-aip-session"] = "1"
         if self._origin is not None:
             headers["origin"] = self._origin

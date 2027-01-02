@@ -314,7 +314,9 @@ export function createAccounts(options: AccountsOptions): Accounts {
   async function call(route: string, body: unknown, use: { bearer?: string | null; cookie?: boolean }): Promise<any> {
     const headers: Record<string, string> = { "content-type": "application/json", "x-aip-sdk": SDK_IDENTITY };
     if (use.bearer) headers.authorization = `Bearer ${use.bearer}`;
-    if (cookieMode) headers["x-aip-session"] = "1";
+    // Only a call that acts for the cookie session carries the marker. Login, signup and the session-less recovery routes do not: a dead
+    // cookie (idle end, reset elsewhere) must not make the server read them as a refused session.
+    if (cookieMode && use.cookie) headers["x-aip-session"] = "1";
     if (options.origin !== undefined && !browser) headers.origin = options.origin;
     const cookie = use.cookie ? cookieHeader(route) : undefined;
     if (cookie !== undefined) headers.cookie = cookie;
