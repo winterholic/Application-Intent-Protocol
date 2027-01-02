@@ -38,9 +38,15 @@ impl Drop for SchemaCleanup {
 const SECRET: &[u8] = b"gateway-signing-secret-0123456789";
 
 /// A token is the subject of a bound principal; the actor comes from the principal table.
+#[derive(Default)]
+struct ExportResultGate {
+    reached: tokio::sync::Notify,
+    resume: tokio::sync::Notify,
+}
 struct Auth {
     schema: String,
     iat: i64,
+    export_result_gate: Option<Arc<ExportResultGate>>,
 }
 impl Authenticator for Auth {
     fn verify_session<'a>(&'a self, token: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Session, AuthError>> + Send + 'a>> {
@@ -55,6 +61,17 @@ impl Authenticator for Auth {
                 DurablePrincipal { issuer: "test".into(), subject: token.into(), actor_id: row.get(0), issued_at: self.iat, min_iat: row.get(1) };
             self.verify_durable(&grant).await?;
             Session::new_durable(grant, self.iat + 600)
+        })
+    }
+    fn verify_session_for_result<'a>(&'a self, token: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Session, AuthError>> + Send + 'a>> {
+        Box::pin(async move {
+            if token == "other" {
+                if let Some(gate) = &self.export_result_gate {
+                    gate.reached.notify_one();
+                    gate.resume.notified().await;
+                }
+            }
+            self.verify_session(token).await
         })
     }
     fn verify_durable<'a>(
@@ -264,6 +281,7 @@ struct Setup {
     install: Install,
     /// An SMTP relay the fixture's delivery gateway hands the code to (a local Mailpit in CI).
     mail_relay: Option<std::net::SocketAddr>,
+    export_result_gate: Option<Arc<ExportResultGate>>,
 }
 
 /// How much of the privacy DDL exists when the server starts.
@@ -288,6 +306,7 @@ impl Default for Setup {
             least_privilege: false,
             install: Install::Full,
             mail_relay: None,
+            export_result_gate: None,
         }
     }
 }
@@ -356,7 +375,7 @@ async fn try_fixture_with(setup: Setup) -> std::io::Result<Fixture> {
         assert!(server_url.contains(&role), "the test database URL must name the runner user: {server_url}");
     }
     let iat = db.query_one("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
-    let auth = Arc::new(Auth { schema: schema.clone(), iat });
+    let auth = Arc::new(Auth { schema: schema.clone(), iat, export_result_gate: setup.export_result_gate.clone() });
     let digest = spike_v1_fixture::digest(&facts);
     let fp = spike_v5_sdk::contract_fingerprint_with_all_extensions(&facts, IdWire::SafeNumber);
     let infrastructure = Infrastructure {
@@ -1053,6 +1072,214 @@ async fn local_busy_erase_target_records_failure_then_retries_after_upload_commi
     assert!(theirs.stat(&untouched).unwrap().is_some());
     assert_eq!(second["state"], "DONE", "all targets in this isolated fixture completed");
     assert!(!second["completedAt"].is_null());
+}
+
+
+/// The logical closure and target ledger are atomic, independent of worker
+/// startup or physical erase. Exercise the actual SEC-05 write lease and the
+/// PostgreSQL blocking graph, not a guessed timing window.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn erase_request_closes_before_physical_targets_and_fences_admitted_writes() {
+    let f = fixture_with(Setup { extensions: false, ..Setup::default() }).await;
+    let (schema, infra) = (&f.schema, &f.infra);
+    let facts: Value = f.db.query_one(&format!("SELECT facts FROM {schema}.aip_migrate_meta WHERE singleton"), &[]).await.unwrap().get(0);
+    let config: PrivacyConfig = serde_json::from_value(json!({
+        "erase":{"resources":[{"resource":"Order","owner_field":"member","disposition":"delete"}]}
+    })).unwrap();
+    let ctx = privacy::EraseContext { schema, infra, facts: &facts, config: &config, objects: None, tenancy: None, actor_ref: "2" };
+    let owner = spike_v1_fixture::digest(&json!(["test", "other", 2, 0]));
+    f.db.execute(
+        &format!("INSERT INTO {schema}.aip_principals(issuer,subject,actor_id) VALUES('test','other-alias',2)"), &[]
+    ).await.unwrap();
+    let mut admitted = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let mut closer = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let mut duplicate = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let closer_pid: i32 = closer.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+    let iat: i64 = f.db.query_one("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint", &[]).await.unwrap().get(0);
+    let lease = spike_v3_write::lease::PrincipalLease {
+        issuer: "test".into(), subject: "other".into(), actor_id: 2, issued_at: iat, min_iat: 0, actor_resource: None,
+    };
+
+    // An actual native write commit lease holds the principal row. A closure
+    // must wait until its already-admitted transaction commits.
+    let tx = admitted.transaction().await.unwrap();
+    let admitted_pid: i32 = tx.query_one("SELECT pg_backend_pid()", &[]).await.unwrap().get(0);
+    tx.execute(&format!("UPDATE {schema}.\"order\" SET paid=true WHERE id=21"), &[]).await.unwrap();
+    spike_v3_write::lease::scope(async {
+        assert!(spike_v3_write::lease::bind(lease.clone()));
+        spike_v3_write::lease::recheck_before_commit(&tx).await.unwrap();
+    }).await;
+    let admission = privacy::request_erase(&mut closer, &ctx, 2, &owner);
+    let release = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let blocked: bool = f.db.query_one(
+                    "SELECT $1 = ANY(pg_blocking_pids($2))", &[&admitted_pid, &closer_pid]
+                ).await.unwrap().get(0);
+                if blocked { break }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.expect("closure must be demonstrably blocked by the write lease");
+        let invisible: i64 = f.db.query_one(
+            &format!("SELECT count(*) FROM {infra}.aip_erase_requests WHERE actor_id=2"), &[]
+        ).await.unwrap().get(0);
+        assert_eq!(invisible, 0, "no request or partial closure visible while the write owns its lease");
+        tx.commit().await.unwrap();
+        privacy::request_erase(&mut duplicate, &ctx, 2, &owner).await.unwrap()
+    };
+    let (id, repeated) = tokio::join!(admission, release);
+    let id = id.unwrap();
+    assert_eq!(id, repeated, "concurrent/repeated admission returns the same request");
+
+    let receipt = privacy::erase_status(&*f.db, infra, id).await.unwrap();
+    assert!(receipt["completedAt"].is_null());
+    assert!(receipt["targets"].as_array().unwrap().iter().all(|t| t["state"] == "PENDING" && t["attempts"] == 0));
+    let state: String = f.db.query_one(&format!("SELECT state FROM {infra}.aip_account_state WHERE actor_id=2"), &[]).await.unwrap().get(0);
+    assert_eq!(state, "CLOSED", "closure precedes every physical target");
+    let principals = f.db.query(
+        &format!("SELECT subject,enabled,min_iat FROM {schema}.aip_principals WHERE actor_id=2 ORDER BY subject"), &[]
+    ).await.unwrap();
+    assert_eq!(principals.len(), 2);
+    for row in &principals {
+        assert!(!row.get::<_, bool>(1));
+        assert!(row.get::<_, i64>(2) > iat);
+    }
+    let events: i64 = f.db.query_one(
+        &format!("SELECT count(*) FROM {infra}.aip_account_events WHERE actor_id=2 AND to_state='CLOSED'"), &[]
+    ).await.unwrap().get(0);
+    assert_eq!(events, 1);
+    let paid: bool = f.db.query_one(&format!("SELECT paid FROM {schema}.\"order\" WHERE id=21"), &[]).await.unwrap().get(0);
+    assert!(paid, "prior lease committed; physical erase has not begun");
+
+    // A previously authenticated caller without a commit lease loses the
+    // race to closure. The exact native recheck refuses it and its effect rolls back.
+    let late = admitted.transaction().await.unwrap();
+    late.execute(&format!("UPDATE {schema}.\"order\" SET paid=true WHERE id=22"), &[]).await.unwrap();
+    let error = spike_v3_write::lease::scope(async {
+        assert!(spike_v3_write::lease::bind(lease));
+        spike_v3_write::lease::recheck_before_commit(&late).await.unwrap_err()
+    }).await;
+    assert_eq!(error.code, "WIRE.UNAUTHENTICATED");
+    late.rollback().await.unwrap();
+    let paid: bool = f.db.query_one(&format!("SELECT paid FROM {schema}.\"order\" WHERE id=22"), &[]).await.unwrap().get(0);
+    assert!(!paid);
+
+    for subject in ["other", "other-alias"] {
+        assert_eq!(post_as(f.addr, subject, "/apply", &f.fp, json!({
+            "key":"after-close","request":{"apply":"Order.pay","target":{"ids":[22]}}
+        }), &[]).await["code"], "WIRE.UNAUTHENTICATED");
+        assert_eq!(post_as(f.addr, subject, "/privacy/consent", &f.fp, json!({
+            "purpose":"marketing","version":"v1","action":"give"
+        }), &[]).await["code"], "WIRE.UNAUTHENTICATED");
+    }
+    // These direct handler/verification calls model requests that had passed
+    // transport preflight before closure; no new privacy row may follow it.
+    let runtime = PrivacyRuntime {
+        config: serde_json::from_value(json!({
+            "consent":{"purposes":{"marketing":{"versions":["v1"]}}},
+            "export":{"ttl_secs":3600,"reads":[]},
+        })).unwrap(),
+        delivery_secret: None,
+    };
+    let handler = privacy::Handler {
+        runtime: &runtime, schema, infra, facts: &facts, wire: IdWire::SafeNumber,
+        actor_id: 2, owner: &owner, objects: None, tenancy: None, actor_ref: "2",
+    };
+    assert_eq!(handler.handle(&mut duplicate, "/privacy/consent", &json!({
+        "purpose":"marketing","version":"v1","action":"give"
+    })).await["code"], "WIRE.UNAUTHENTICATED");
+    assert_eq!(handler.handle(&mut duplicate, "/privacy/export", &json!({})).await["code"], "WIRE.UNAUTHENTICATED");
+    let purpose: privacy::PurposeConfig = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(privacy::issue(&mut duplicate, infra, &purpose, 2, "contact_email", "late@example.test").await.err(), Some("WIRE.UNAUTHENTICATED"));
+    assert_eq!(privacy::redeem(&mut duplicate, infra, &purpose, 2, "contact_email", "late@example.test", "000000").await.err(), Some("WIRE.UNAUTHENTICATED"));
+    for table in ["aip_consent_events", "aip_privacy_exports", "aip_account_contacts"] {
+        let count: i64 = f.db.query_one(&format!("SELECT count(*) FROM {infra}.{table} WHERE actor_id=2"), &[]).await.unwrap().get(0);
+        assert_eq!(count, 0, "{table}");
+    }
+    assert!(privacy::set_account_state(&mut duplicate, schema, infra, 2, "ACTIVE", "no reopen").await.is_err());
+
+    // A failure writing the target ledger rolls back closure and revocation,
+    // not just the request row. Actor 1 remains an ordinary active caller.
+    f.db.batch_execute(&format!(
+        "CREATE FUNCTION {infra}.test_reject_target() RETURNS trigger LANGUAGE plpgsql AS $BEGIN RAISE EXCEPTION 'fixture failure'; END$; \
+         CREATE TRIGGER test_reject_target BEFORE INSERT ON {infra}.aip_erase_targets FOR EACH ROW EXECUTE FUNCTION {infra}.test_reject_target()"
+    )).await.unwrap();
+    let owner1 = spike_v1_fixture::digest(&json!(["test", "owner", 1, 0]));
+    assert!(privacy::request_erase(&mut duplicate, &ctx, 1, &owner1).await.is_err());
+    f.db.batch_execute(&format!("DROP TRIGGER test_reject_target ON {infra}.aip_erase_targets; DROP FUNCTION {infra}.test_reject_target()")).await.unwrap();
+    let untouched = f.db.query_one(&format!(
+        "SELECT enabled,min_iat,NOT EXISTS(SELECT 1 FROM {infra}.aip_account_state WHERE actor_id=1), \
+         NOT EXISTS(SELECT 1 FROM {infra}.aip_erase_requests WHERE actor_id=1) FROM {schema}.aip_principals WHERE actor_id=1"
+    ), &[]).await.unwrap();
+    assert!(untouched.get::<_, bool>(0) && untouched.get::<_, bool>(2) && untouched.get::<_, bool>(3));
+    assert_eq!(untouched.get::<_, i64>(1), 0);
+    assert_eq!(post_as(f.addr, "owner", "/apply", &f.fp, json!({
+        "key":"active-control","request":{"apply":"Order.pay","target":{"ids":[11]}}
+    }), &[]).await["changed"], json!([11]));
+
+    let done = privacy::run_erase(&mut closer, &ctx, id).await.unwrap();
+    assert_eq!(done["state"], "DONE");
+    let duplicate_id = privacy::request_erase(&mut duplicate, &ctx, 2, &owner).await.unwrap();
+    assert_eq!(duplicate_id, id);
+    let retry = privacy::run_erase(&mut duplicate, &ctx, id).await.unwrap();
+    assert_eq!(retry, done, "completed target receipts never rerun");
+    let floor: i64 = f.db.query_one(&format!("SELECT min_iat FROM {schema}.aip_principals WHERE subject='other'"), &[]).await.unwrap().get(0);
+    assert_eq!(floor, principals[0].get::<_, i64>(2), "retries must not bump the closed principal's floor");
+
+    // Older binaries could persist an open ledger without closing. An
+    // operator retry fences it before touching the first physical target.
+    let owner3 = spike_v1_fixture::digest(&json!(["test", "third", 3, 0]));
+    let old_id: i64 = f.db.query_one(&format!(
+        "INSERT INTO {infra}.aip_erase_requests(actor_id,owner) VALUES(3,$1) RETURNING id"
+    ), &[&owner3]).await.unwrap().get(0);
+    f.db.execute(&format!(
+        "INSERT INTO {infra}.aip_erase_targets(request_id,target,state,ord) VALUES($1,'resource:Order','PENDING',0),($1,'account','PENDING',1)"
+    ), &[&old_id]).await.unwrap();
+    f.db.batch_execute(&format!(
+        "CREATE FUNCTION {infra}.test_closed_before_delete() RETURNS trigger LANGUAGE plpgsql AS $BEGIN \
+         IF NOT EXISTS(SELECT 1 FROM {infra}.aip_account_state WHERE actor_id=3 AND state='CLOSED') THEN RAISE EXCEPTION 'not closed'; END IF; RETURN OLD; END$; \
+         CREATE TRIGGER test_closed_before_delete BEFORE DELETE ON {schema}.\"order\" FOR EACH ROW WHEN (OLD.member_id=3) EXECUTE FUNCTION {infra}.test_closed_before_delete()"
+    )).await.unwrap();
+    let old = privacy::run_erase(&mut duplicate, &ctx, old_id).await.unwrap();
+    assert_eq!(old["state"], "DONE", "{old}");
+    let third_enabled: bool = f.db.query_one(&format!("SELECT enabled FROM {schema}.aip_principals WHERE subject='third'"), &[]).await.unwrap().get(0);
+    assert!(!third_enabled);
+    f.server.shutdown().await.unwrap();
+}
+
+/// Export data already read before closure is not delivered to a now-revoked
+/// bearer. The gate is at the real result verification callback, not initial
+/// auth or a timing guess. The ordinary owner still retrieves its own export.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn export_get_rechecks_after_data_retrieval_and_before_delivery() {
+    let gate = Arc::new(ExportResultGate::default());
+    let f = fixture_with(Setup { extensions: false, export_result_gate: Some(gate.clone()), ..Setup::default() }).await;
+    let artifact = post_as(f.addr, "other", "/privacy/export", &f.fp, json!({}), &[]).await;
+    assert_eq!(artifact["ok"], true, "{artifact}");
+    let control = post_as(f.addr, "owner", "/privacy/export", &f.fp, json!({}), &[]).await;
+    assert_eq!(post_as(f.addr, "owner", "/privacy/export/get", &f.fp, json!({"id":control["id"]}), &[]).await["ok"], true);
+
+    let fp = f.fp.clone();
+    let addr = f.addr;
+    let send = tokio::spawn(async move {
+        post_as(addr, "other", "/privacy/export/get", &fp, json!({"id":artifact["id"]}), &[]).await
+    });
+    tokio::time::timeout(Duration::from_secs(3), gate.reached.notified()).await.expect("export result boundary reached");
+    let facts: Value = f.db.query_one(&format!("SELECT facts FROM {}.aip_migrate_meta WHERE singleton", f.schema), &[]).await.unwrap().get(0);
+    let config: PrivacyConfig = serde_json::from_value(json!({"erase":{"resources":[]}})).unwrap();
+    let ctx = privacy::EraseContext {
+        schema: &f.schema, infra: &f.infra, facts: &facts, config: &config, objects: None, tenancy: None, actor_ref: "2",
+    };
+    let owner = spike_v1_fixture::digest(&json!(["test","other",2,0]));
+    let mut closer = spike_v2_read::connect_owned_with_url(aip_test_support::test_database_url!()).await.unwrap();
+    let id = privacy::request_erase(&mut closer, &ctx, 2, &owner).await.unwrap();
+    gate.resume.notify_one();
+    let refused = send.await.unwrap();
+    assert_eq!(refused["code"], "WIRE.UNAUTHENTICATED", "{refused}");
+    assert!(refused.get("export").is_none(), "no personal data escapes");
+    let receipt = privacy::erase_status(&*f.db, &f.infra, id).await.unwrap();
+    assert_eq!(receipt["state"], "PENDING", "no physical deletion was necessary to deny delivery");
+    f.server.shutdown().await.unwrap();
 }
 
 /// Live against the TLS MinIO fixture of `scripts/test-minio-object-storage.sh` (ignored otherwise): erase removes every object under the

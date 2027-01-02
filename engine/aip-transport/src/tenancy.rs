@@ -500,6 +500,12 @@ pub async fn leave(connection: &Client) -> Result<(), tokio_postgres::Error> {
 
 /// Every tenant `actor` has a membership row for, with whether it is active now (a departed member still has the row).
 pub async fn member_tenants(model: &Model, db: &Client, schema: &str, actor: &str) -> Result<Vec<(String, bool)>, tokio_postgres::Error> {
+    member_tenants_in(model, db, schema, actor).await
+}
+
+pub(crate) async fn member_tenants_in(
+    model: &Model, db: &impl tokio_postgres::GenericClient, schema: &str, actor: &str,
+) -> Result<Vec<(String, bool)>, tokio_postgres::Error> {
     let table = tbl(schema, &model.membership_table);
     let sql = format!(
         "SELECT {}::text, COALESCE({}, false) FROM {table} WHERE {}::text = $1 ORDER BY 1",

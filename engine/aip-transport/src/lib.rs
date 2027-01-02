@@ -2817,6 +2817,17 @@ async fn serve_request(
                     result["contractFingerprint"] = json!(&**fingerprint);
                 }
                 let _ = db.release().await;
+                // Export retrieval delivers already-stored personal data, not
+                // a new committed effect. A closure/revocation while fetching
+                // it must not expose the content. The erase receipt itself is
+                // intentionally returned after the account has been closed.
+                if path == "/privacy/export/get" && result["ok"] == true {
+                    if let Err((code, message)) =
+                        recheck_read_principal(&runtime, Some(&keys), Some(session), token.as_deref().unwrap_or(""), deadline).await
+                    {
+                        return reply(&mut w, &err(code, message)).await;
+                    }
+                }
                 return reply(&mut w, &result.to_string()).await;
             }
             Err(_) => {
