@@ -1,0 +1,187 @@
+{
+  "version": "aip-dev-fixture/1",
+  "seed": [
+    {
+      "table": "member",
+      "row": {
+        "id": "42"
+      }
+    },
+    {
+      "table": "member",
+      "row": {
+        "id": "43"
+      }
+    },
+    {
+      "table": "event",
+      "row": {
+        "id": "11",
+        "member_id": "42",
+        "checked": false,
+        "title": "Private sample"
+      }
+    }
+  ],
+  "principals": [
+    {
+      "subject": "alice",
+      "actor": "42"
+    },
+    {
+      "subject": "bob",
+      "actor": "43"
+    }
+  ],
+  "cases": [
+    {
+      "name": "before",
+      "subject": "alice",
+      "route": "read",
+      "body": {
+        "query": {
+          "read": "Event",
+          "select": [
+            "id",
+            "checked",
+            "title"
+          ],
+          "sort": [
+            {
+              "field": "id",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "rows": [
+            {
+              "id": 11,
+              "checked": false,
+              "title": "Private sample"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "row-policy",
+      "subject": "bob",
+      "route": "read",
+      "body": {
+        "query": {
+          "read": "Event",
+          "select": [
+            "id",
+            "checked",
+            "title"
+          ],
+          "sort": [
+            {
+              "field": "id",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "rows": []
+        }
+      }
+    },
+    {
+      "name": "mark",
+      "subject": "alice",
+      "route": "apply",
+      "body": {
+        "key": "mark-once",
+        "request": {
+          "apply": "Event.mark",
+          "target": {
+            "ids": [
+              11
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "changed": [
+            11
+          ],
+          "unchanged": []
+        }
+      }
+    },
+    {
+      "name": "after",
+      "subject": "alice",
+      "route": "read",
+      "body": {
+        "query": {
+          "read": "Event",
+          "select": [
+            "id",
+            "checked",
+            "title"
+          ],
+          "sort": [
+            {
+              "field": "id",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "rows": [
+            {
+              "id": 11,
+              "checked": true,
+              "title": "Private sample"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "replay",
+      "subject": "alice",
+      "route": "apply",
+      "body": {
+        "key": "mark-once",
+        "request": {
+          "apply": "Event.mark",
+          "target": {
+            "ids": [
+              11
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "changed": [
+            11
+          ],
+          "unchanged": [],
+          "replayed": true
+        }
+      }
+    }
+  ]
+}

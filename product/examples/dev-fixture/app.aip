@@ -1,0 +1,9 @@
+resource Member { fields { id: Id } }
+actor Member
+resource Event {
+ fields { id: Id; member: Member; checked: Bool; title: Text }
+ rows read when member = actor
+ transition mark { allow member = actor; from checked = false; to checked = true; repeat unchanged }
+ expose read { select id,checked,title; sort id; budget { rows 20; depth 1; deadline 2s; cost 1000 } }
+ expose apply mark { target id; bulk maxRows 2 }
+}
