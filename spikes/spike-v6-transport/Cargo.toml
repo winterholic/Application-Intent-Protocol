@@ -68,3 +68,12 @@ path = "../../engine/aip-transport/tests/multipart_managed_fixture.rs"
 [[test]]
 name = "multipart_managed_auto"
 path = "../../engine/aip-transport/tests/multipart_managed_auto.rs"
+
+# Formal native compose operator-authority proof via the same locked wrapper.
+[[test]]
+name = "compose_authority_safe"
+path = "../../engine/aip-transport/tests/compose_authority_safe.rs"
+
+[[test]]
+name = "compose_authority_decimal"
+path = "../../engine/aip-transport/tests/compose_authority_decimal.rs"

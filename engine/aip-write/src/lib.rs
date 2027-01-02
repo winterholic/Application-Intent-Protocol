@@ -3320,6 +3320,13 @@ async fn bundle_run(
             gate_compose_delegation(tx, composed, knobs).await?;
         }
     }
+    // Consent is an operator-declared operation precondition, independent
+    // of target rows. Check it after the grant pass but before pre-locks.
+    for op in &plan {
+        if let Some(composed) = &op.compose {
+            gate_compose_consent(tx, composed, caller, knobs).await?;
+        }
+    }
     let reference_locks = bundle_reference_locks(facts, &plan, knobs);
     lock_bundle_targets(tx, facts, &plan, caller, knobs).await?;
     let mut made: Vec<Option<EntityId>> = Vec::with_capacity(plan.len());
@@ -3666,8 +3673,8 @@ async fn compose_create_row_values(
 
 /// Check the existing per-operation grant (or delegation-required marker)
 /// before compose reads any root target. Do not infer a grant from the
-/// compose declaration or from another step. Owner and consent checks must
-/// still use each step's actual current state and execute at that step.
+/// compose declaration or from another step. Do not precheck any future
+/// step's owner: ownership belongs to the actual row at that step.
 async fn gate_compose_delegation(
     tx: &Transaction<'_>, plan: &ComposePlan<'_>, knobs: &Knobs,
 ) -> Result<(), Reject> {
@@ -3677,6 +3684,24 @@ async fn gate_compose_delegation(
             Step::Create(target, _) => (*target, delegation::CREATE_OPERATION),
         };
         delegation::gate(tx, knobs.delegation.as_ref(), resource, operation).await?;
+    }
+    Ok(())
+}
+
+/// Consent, like operation-level delegation, is not a target-row predicate.
+/// Apply every selected operation's current consent requirement after the
+/// grant pass and before root-row visibility or a nested bundle pre-lock.
+/// The existing per-step gate is still required: it re-evaluates the
+/// current operation before judgement/creation rather than caching consent.
+async fn gate_compose_consent(
+    tx: &Transaction<'_>, plan: &ComposePlan<'_>, caller: &Caller, knobs: &Knobs,
+) -> Result<(), Reject> {
+    for step in &plan.steps {
+        let (resource, operation) = match step {
+            Step::Tr(t, _) | Step::Patch(t, _) => (plan.res, *t),
+            Step::Create(target, _) => (*target, delegation::CREATE_OPERATION),
+        };
+        consent_gate::gate(tx, caller.actor_id, knobs.delegation.is_some(), resource, operation).await?;
     }
     Ok(())
 }
@@ -3697,6 +3722,7 @@ async fn compose_exec(
     let (res, bulk) = (*res, *bulk);
     let cp: &Value = cp;
     gate_compose_delegation(tx, plan, knobs).await?;
+    gate_compose_consent(tx, plan, caller, knobs).await?;
     if knobs.seal.is_some() {
         for step in &plan.steps {
             match step {

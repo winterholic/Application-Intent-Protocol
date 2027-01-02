@@ -261,7 +261,12 @@ pub async fn run(wire:IdWire, wire_name:&str) {
     consent_gate::require(&db,&consent,"Ticket","touch","processing",Some("v2"),false).await.unwrap();
     h.consent("other","v2","give").await;
     for (nested,suffix) in [(false,"direct"),(true,"nested")] {
-        h.deny(&format!("no-consent-{suffix}"),None,compose(wire,nested,&[11],vec![transition("touch")]),"WIRE.CONSENT_REQUIRED").await;
+        for (ids,label) in [(&[11][..],"visible"),(&[17][..],"hidden"),(&[999][..],"missing")] {
+            // Operation consent is decided before any target visibility.
+            h.deny(&format!("no-consent-{suffix}-{label}"),None,compose(wire,nested,ids,vec![transition("touch")]),"WIRE.CONSENT_REQUIRED").await;
+            h.deny(&format!("delegate-no-consent-{suffix}-{label}"),Some("2"),compose(wire,nested,ids,vec![transition("touch")]),"WIRE.CONSENT_REQUIRED").await;
+            h.deny(&format!("no-grant-consent-{suffix}-{label}"),Some("99"),compose(wire,nested,ids,vec![transition("touch")]),"WIRE.FORBIDDEN").await;
+        }
     }
     h.consent("admin","v1","give").await;
     for (nested,suffix) in [(false,"direct"),(true,"nested")] {
@@ -272,7 +277,14 @@ pub async fn run(wire:IdWire, wire_name:&str) {
         let key=format!("given-{suffix}");
         assert_eq!(h.apply(&key,None,compose(wire,nested,&[11],vec![transition("touch")])).await["ok"],true);
         assert_eq!(h.audit_count(&key).await,1);
-        h.deny(&format!("delegated-consent-{suffix}"),Some("2"),compose(wire,nested,&[11],vec![transition("touch")]),"WIRE.CONSENT_REQUIRED").await;
+        // Once consent is satisfied, the existing grantee's root visibility
+        // still controls the operation and hidden/missing are indistinguishable.
+        for (ids,label) in [(&[17][..],"hidden"),(&[999][..],"missing")] {
+            h.deny(&format!("given-{suffix}-{label}"),None,compose(wire,nested,ids,vec![transition("touch")]),"WIRE.MISSING_TARGET").await;
+        }
+        for (ids,label) in [(&[11][..],"visible"),(&[17][..],"hidden"),(&[999][..],"missing")] {
+            h.deny(&format!("delegated-consent-{suffix}-{label}"),Some("2"),compose(wire,nested,ids,vec![transition("touch")]),"WIRE.CONSENT_REQUIRED").await;
+        }
     }
     h.consent("admin","v2","withdraw").await;
     for (nested,suffix) in [(false,"direct"),(true,"nested")] {
