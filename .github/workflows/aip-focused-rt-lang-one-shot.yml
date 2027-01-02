@@ -1,0 +1,328 @@
+name: AIP focused RT02 LANG02 one-shot 7309
+# Isolated branch only. Never merge this diagnostic workflow.
+on:
+  push:
+    branches: [dot/one-shot-aip-rt02-lang02-7309-0102]
+    paths: [.github/workflows/aip-focused-rt-lang-one-shot.yml]
+permissions:
+  contents: read
+concurrency:
+  group: aip-focused-rt-lang-7309
+  cancel-in-progress: false
+jobs:
+  focused:
+    if: >-
+      github.repository == 'winterholic/Application-Intent-Protocol' &&
+      github.ref == 'refs/heads/dot/one-shot-aip-rt02-lang02-7309-0102' &&
+      github.event.before == '7309d9513efebc7605bdb30cca0769ed46e547ce' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: never
+      # Compile-time strict test guard only. No DB service is started or tested.
+      AIP_TEST_DATABASE_URL: host=127.0.0.1 port=5433 dbname=aip_test_ci user=runner
+      AIP_TEST_ADMIN_URL: host=127.0.0.1 port=5433 dbname=postgres user=runner
+    steps:
+      - name: Initialize raw evidence
+        run: |
+          mkdir -p "$RUNNER_TEMP/aip-rt-lang-7309"
+          printf 'workflow=%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/aip-rt-lang-7309/trigger.txt"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 7309d9513efebc7605bdb30cca0769ed46e547ce
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - name: Exact focused native and SDK checks
+        timeout-minutes: 38
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          E="$RUNNER_TEMP/aip-rt-lang-7309"
+          STATUS="$E/status.tsv"
+          printf 'phase\tstatus\texit\n' > "$STATUS"
+          CAND=7309d9513efebc7605bdb30cca0769ed46e547ce
+          BASE=4894d57af1ea0732dfd9f0a082d54b2baf67c766
+          RTBASE=fe63195a7f0b95d9020e1c5171e7da137d8176de
+          RT=engine/aip-transport/src/realtime.rs
+          REQUEST=product/sdk/transport/request-id.ts
+          JOBS=product/sdk/transport/jobs.ts
+          BULK=product/tests/sdk-bulk-failures.test.ts
+          export CARGO_TARGET_DIR="$PWD/target"
+          export TSC="$PWD/product/sdk-toolchain/node_modules/.bin/tsc"
+          export E
+          DEADLINE=$((SECONDS+34*60))
+          LAST_RC=0
+          status() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$STATUS"; }
+          skip() { status "$1" NOT_RUN "$2"; printf '%s NOT_RUN: %s\n' "$1" "$2" >> "$E/notes.txt"; }
+          lane() {
+            local label="$1" max="$2"; shift 2
+            local remaining=$((DEADLINE-SECONDS)) free
+            free=$(df -Pk "$PWD" | awk 'NR==2{print $4}')
+            if (( remaining < 60 || free < 2097152 )); then LAST_RC=125; skip "$label" deadline_or_disk; return 0; fi
+            if (( max > remaining-20 )); then max=$((remaining-20)); fi
+            printf '%q ' "$@" > "$E/$label.command"; printf '\n' >> "$E/$label.command"
+            set +e
+            timeout --signal=TERM --kill-after=15s "$max" "$@" > "$E/$label.log" 2>&1
+            LAST_RC=$?
+            set -e
+            if (( LAST_RC == 0 )); then
+              case "$label" in
+                rt_final|sdk_final|python_source|python_installed) status "$label" COUNT_PENDING 0 ;;
+                *) status "$label" PASS 0 ;;
+              esac
+            else status "$label" FAIL "$LAST_RC"; fi
+            printf '%s exit=%s\n' "$label" "$LAST_RC"
+          }
+          prove_count() {
+            local label="$1" kind="$2" exact="$3"; shift 3
+            if (( LAST_RC != 0 )); then return 0; fi
+            if python3 - "$E/$label.log" "$kind" "$exact" "$@" > "$E/$label.count-proof.txt" 2>&1 <<'PY'
+          import re, sys
+          path, kind, exact, *names = sys.argv[1:]
+          text = open(path, encoding="utf-8", errors="replace").read()
+          exact = int(exact)
+          if kind == "rust":
+              results = re.findall(r"^test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored;", text, re.M)
+              assert results == [(str(exact), "0", "0")], results
+              for name in names:
+                  assert re.search(r"^test " + re.escape(name) + r" \.\.\. ok$", text, re.M), name
+              count = int(results[0][0])
+          elif kind == "tap":
+              def val(name):
+                  found = re.findall(r"^# " + name + r" (\d+)$", text, re.M)
+                  assert len(found) == 1, (name, found)
+                  return int(found[0])
+              count = val("tests")
+              assert val("pass") == count and all(val(name) == 0 for name in ("fail","cancelled","skipped","todo"))
+          else:
+              counts = re.findall(r"^Ran (\d+) tests? in ", text, re.M)
+              assert len(counts) == 1 and re.search(r"^OK$", text, re.M), "unittest skip or failure"
+              count = int(counts[0])
+          assert count == exact, (count, exact)
+          print(f"{kind}: {count} actual passed, no skip/fail; named selectors: {names}")
+          PY
+            then status "$label" PASS 0
+            else LAST_RC=1; status "$label" FAIL count_or_skip_proof
+            fi
+          }
+          overlay() {
+            local commit="$1" path="$2" wanted="$3" tmp
+            tmp=$(mktemp "$RUNNER_TEMP/aip-overlay.XXXXXX")
+            git show "$commit:$path" > "$tmp"
+            test "$(git hash-object "$tmp")" = "$wanted"
+            cat "$tmp" > "$path"; rm -- "$tmp"
+            test "$(git hash-object "$path")" = "$wanted"
+            printf '%s %s %s\n' "$commit" "$wanted" "$path" >> "$E/overlays.txt"
+          }
+          restore() { git restore --source="$CAND" -- "$RT" "$REQUEST" "$JOBS"; }
+          trap 'restore || true' EXIT
+          {
+            printf 'workflow=%s\ncandidate=%s\n' "$GITHUB_SHA" "$CAND"
+            git rev-parse HEAD HEAD^{tree}
+            git status --porcelain --untracked-files=no
+            df -h "$PWD"
+          } > "$E/identity.txt"
+          test "$(git rev-parse HEAD)" = "$CAND"
+          test "$(git rev-parse HEAD^{tree})" = 2aa061f063342053f0ba68a99c3b4e664669ac5c
+          test "$(git rev-parse "$GITHUB_SHA^")" = "$CAND"
+          test "$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA")" = '.github/workflows/aip-focused-rt-lang-one-shot.yml'
+          git diff --exit-code
+          git diff --cached --exit-code
+          git cat-file -e "$RTBASE^{commit}"
+          test "$(git hash-object "$BULK")" = ad4fc71441dbc59953d1a8f51aa46a2f6681cd14
+          if (( $(df -Pk "$PWD" | awk 'NR==2{print $4}') < 6291456 )); then status disk_preflight FAIL insufficient_space; exit 1; fi
+          lane rust_pin 240 bash -c 'scripts/rust-toolchain.sh install && scripts/rust-toolchain.sh check && rustc --version && cargo --version'
+          rust_ok=$LAST_RC
+          if (( rust_ok == 0 )); then
+            lane rust_fetch 300 cargo fetch --locked --manifest-path spikes/spike-v6-transport/Cargo.toml
+            rust_ok=$LAST_RC
+          fi
+          # The actual protocol tests use owned Tokio duplex peers only.
+          if (( rust_ok == 0 )); then
+            overlay "$RTBASE" "$RT" 33064f4500a4375544f7b25b5f9cb17ddb187071
+            lane rt_baseline 960 cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --offline --lib realtime::lifecycle_tests::configured_websocket -- --nocapture
+            rc=$LAST_RC
+            if (( rc == 101 )) && grep -q 'test result: FAILED. 0 passed; 3 failed; 0 ignored;' "$E/rt_baseline.log" &&
+               grep -q 'configured_websocket_delivers_maximum_event_and_resumes_after_its_cursor' "$E/rt_baseline.log" &&
+               grep -q 'configured_websocket_delivers_query_snapshot_at_existing_client_frame_bound' "$E/rt_baseline.log" &&
+               grep -q 'configured_websocket_large_valid_frame_still_obeys_slow_peer_and_inbound_limits' "$E/rt_baseline.log" &&
+               grep -q 'WriteBufferFull' "$E/rt_baseline.log"; then
+              status rt_causal EXPECTED_NEGATIVE_OBSERVED "$rc"
+            else status rt_causal FAIL "$rc"; fi
+            restore; git diff --exit-code; git diff --cached --exit-code
+            lane rt_final 600 cargo test --manifest-path spikes/spike-v6-transport/Cargo.toml --locked --offline --lib realtime::lifecycle_tests
+            prove_count rt_final rust 10 \
+              realtime::lifecycle_tests::configured_websocket_delivers_maximum_event_and_resumes_after_its_cursor \
+              realtime::lifecycle_tests::configured_websocket_delivers_query_snapshot_at_existing_client_frame_bound \
+              realtime::lifecycle_tests::configured_websocket_large_valid_frame_still_obeys_slow_peer_and_inbound_limits
+          else skip rt_causal rust_dependencies; skip rt_final rust_dependencies; fi
+          # Exact current TS fixture on the original affected production files.
+          overlay "$BASE" "$REQUEST" 79c7057cc0e500f00902a43fd43a4c07c8462cd2
+          overlay "$BASE" "$JOBS" 680bc0b66f3aeb98034e325baa39671e23df523f
+          lane sdk_baseline 90 node --test --test-reporter=tap --test-name-pattern 'bulk failure helper rejects malformed numeric/extra own fields' product/tests/sdk-bulk-failures.test.ts
+          rc=$LAST_RC
+          if (( rc == 1 )) && grep -q '^# fail 1$' "$E/sdk_baseline.log" &&
+             grep -q 'not ok.*bulk failure helper rejects malformed numeric/extra own fields' "$E/sdk_baseline.log" &&
+             grep -q '1\.5' "$E/sdk_baseline.log" && grep -q 'undefined' "$E/sdk_baseline.log"; then
+            status sdk_causal EXPECTED_NEGATIVE_OBSERVED "$rc"
+          else status sdk_causal FAIL "$rc"; fi
+          # Independent baseline observations after the first failed assertion:
+          # both valid wire target shapes incorrectly accept an extra own key.
+          lane sdk_baseline_both_wires 60 node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import {bulkFailures} from "./product/sdk/transport/request-id.ts";
+            for (const target of [73,"73","9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d"]) {
+              const actual=bulkFailures({ok:false,failures:[{target,code:"WIRE.MISSING_TARGET",extra:true}]});
+              assert.deepEqual(actual,[{target,code:"WIRE.MISSING_TARGET"}]);
+              console.log(JSON.stringify({baselineAcceptedExtraOwnKey:true,target,actual}));
+            }'
+          if (( LAST_RC == 0 )) && [[ $(grep -c 'baselineAcceptedExtraOwnKey' "$E/sdk_baseline_both_wires.log" || true) -ne 3 ]]; then
+            status sdk_baseline_both_wires FAIL missing_wire_observations
+          fi
+          restore; git diff --exit-code; git diff --cached --exit-code
+          lane sdk_final 180 node --test --test-reporter=tap product/tests/sdk-bulk-failures.test.ts product/tests/sdk-neutral-jobs-direct.test.ts product/tests/job-compensation-sdk.test.mjs
+          prove_count sdk_final tap 74
+          lane python_source 180 python3 -W error::ResourceWarning -m unittest \
+            product.tests.python_sdk_bulk_failures_test \
+            product.tests.python_sdk_test.PythonSdkTest.test_job_status_exposes_a_business_rejection_and_refuses_one_it_cannot_trust \
+            product.tests.python_sdk_test.PythonSdkTest.test_job_status_reads_the_undo_of_a_failed_workflow_strictly \
+            product.tests.python_sdk_test.ExtensionAndTokenTest.test_write_extension_sends_the_extension_request_and_reads_the_business_rejection \
+            product.tests.python_sdk_test.ExtensionAndTokenTest.test_operation_business_refusal_uses_the_same_validated_error_as_write
+          prove_count python_source python 8
+
+          # Official pinned SDK compiler, one package build and offline install.
+          lane ts_install 240 npm ci --prefix product/sdk-toolchain --ignore-scripts --no-audit --no-fund
+          ts_ok=$LAST_RC
+          if (( ts_ok == 0 )); then
+            lane ts_version 30 "$TSC" --version
+            if ! grep -qx 'Version 7.0.2' "$E/ts_version.log"; then status ts_version FAIL version_mismatch; ts_ok=1; fi
+          fi
+          if (( ts_ok == 0 )); then
+            export SDKPKG="$RUNNER_TEMP/aip-lang-sdk-pkg" CONSUMER="$RUNNER_TEMP/aip-lang-sdk-consumer" PACKDIR="$RUNNER_TEMP/aip-lang-sdk-pack"
+            lane sdk_build 180 node product/tools/build-sdk.mjs --out "$SDKPKG"
+            sdk_ok=$LAST_RC
+            if (( sdk_ok == 0 )); then
+              mkdir "$CONSUMER" "$PACKDIR"
+              printf '{"type":"module","private":true}\n' > "$CONSUMER/package.json"
+              lane sdk_pack 90 bash -c 'npm pack --offline --ignore-scripts --json --pack-destination "$PACKDIR" "$SDKPKG" > "$E/sdk-pack.json" && cat "$E/sdk-pack.json"'
+              pack_ok=$LAST_RC
+              if (( pack_ok == 0 )); then
+                if tarball=$(python3 - "$E/sdk-pack.json" "$PACKDIR" <<'PY'
+          import json, pathlib, sys
+          rows=json.load(open(sys.argv[1], encoding="utf-8"))
+          assert len(rows)==1
+          name=rows[0]["filename"]
+          assert pathlib.PurePath(name).name==name and name.endswith(".tgz")
+          path=pathlib.Path(sys.argv[2])/name
+          assert path.is_file()
+          print(path)
+          PY
+                ); then
+                lane sdk_install_offline 90 bash -c 'cd "$CONSUMER" && npm install --offline --ignore-scripts --no-audit --no-fund "$1"' bash "$tarball"
+                if (( LAST_RC == 0 )); then
+                  if python3 - "$SDKPKG/package.json" "$CONSUMER" <<'PY'
+          import json, pathlib, sys
+          name=json.load(open(sys.argv[1], encoding="utf-8"))["name"]
+          out=pathlib.Path(sys.argv[2])
+          quoted=json.dumps(name)
+          (out/"smoke.mjs").write_text(f'''import assert from "node:assert/strict";
+          import {{bulkFailures, ruleRefusal, connect}} from {quoted};
+          assert.equal(typeof connect,"function");
+          assert.equal(typeof ruleRefusal,"function");
+          for (const target of [73,"73","9d05f3a0-29ef-4efc-9000-4c5e3f3eb10d"]) {{
+            const entry={{target,code:"WIRE.MISSING_TARGET"}};
+            assert.deepEqual(bulkFailures({{ok:false,failures:[entry]}}),[entry]);
+            assert.equal(bulkFailures({{ok:false,failures:[{{...entry,extra:1}}]}}),undefined);
+          }}
+          assert.equal(bulkFailures({{ok:false,failures:[{{target:1.5,code:"WIRE.MISSING_TARGET"}}]}}),undefined);
+          console.log("installed SDK both wire identities and malformed entry refusals PASS");\n''',encoding="utf-8")
+          (out/"typed.ts").write_text(f'''import {{bulkFailures, type BulkFailure}} from {quoted};
+          const a: readonly BulkFailure<number>[] | undefined = bulkFailures<number>({{}});
+          const b: readonly BulkFailure<string>[] | undefined = bulkFailures<string>({{}});
+          void a; void b;\n''',encoding="utf-8")
+          (out/"negative.ts").write_text(f'''import {{bulkFailures, type BulkFailure}} from {quoted};
+          const invalid: readonly BulkFailure<string>[] | undefined = bulkFailures<number>({{}});
+          void invalid;\n''',encoding="utf-8")
+          PY
+                  then
+                  lane sdk_installed 60 node "$CONSUMER/smoke.mjs"
+                  lane sdk_strict_positive 60 bash -c 'cd "$CONSUMER" && "$TSC" --noEmit --strict --module NodeNext --moduleResolution NodeNext --target ES2022 --lib ES2022,DOM typed.ts'
+                  lane sdk_strict_negative 60 bash -c 'cd "$CONSUMER" && "$TSC" --noEmit --strict --module NodeNext --moduleResolution NodeNext --target ES2022 --lib ES2022,DOM negative.ts'
+                  if (( LAST_RC != 0 && LAST_RC < 124 )) && grep -q 'negative.ts' "$E/sdk_strict_negative.log" && grep -Eq 'not assignable|cannot be assigned' "$E/sdk_strict_negative.log"; then
+                    status sdk_type_causal EXPECTED_NEGATIVE_OBSERVED "$LAST_RC"
+                  else status sdk_type_causal FAIL "$LAST_RC"; fi
+                  else
+                    status sdk_probe_prepare FAIL invalid_consumer_source
+                    skip sdk_installed probe_prepare; skip sdk_strict_positive probe_prepare; skip sdk_type_causal probe_prepare
+                  fi
+                else skip sdk_installed install; skip sdk_strict_positive install; skip sdk_type_causal install; fi
+                else
+                  status sdk_pack FAIL invalid_pack_manifest
+                  skip sdk_install_offline pack_manifest; skip sdk_installed pack_manifest; skip sdk_strict_positive pack_manifest; skip sdk_type_causal pack_manifest
+                fi
+              else skip sdk_install_offline pack; skip sdk_installed pack; skip sdk_strict_positive pack; skip sdk_type_causal pack; fi
+            else skip sdk_pack build; skip sdk_install_offline build; skip sdk_installed build; skip sdk_strict_positive build; skip sdk_type_causal build; fi
+          else skip sdk_build compiler; skip sdk_pack compiler; skip sdk_install_offline compiler; skip sdk_installed compiler; skip sdk_strict_positive compiler; skip sdk_type_causal compiler; fi
+
+          # Build the public Python wheel in an isolated build venv, then install
+          # without an index in a fresh consumer. Never read or upload user data.
+          export PYBUILD="$RUNNER_TEMP/aip-lang-python-build" PYCONSUMER="$RUNNER_TEMP/aip-lang-python-consumer" PYWHEEL="$RUNNER_TEMP/aip-lang-python-wheel"
+          lane wheel_tools 240 bash -c 'python3 -m venv "$PYBUILD" && "$PYBUILD/bin/python" -m pip install --no-cache-dir "setuptools>=77" wheel && "$PYBUILD/bin/python" -m pip list'
+          if (( LAST_RC == 0 )); then
+            mkdir "$PYWHEEL"
+            lane wheel_build 120 "$PYBUILD/bin/python" -m pip wheel --no-deps --no-build-isolation -w "$PYWHEEL" product/python
+            if (( LAST_RC == 0 )); then
+              lane wheel_install 120 bash -c 'python3 -m venv "$PYCONSUMER" && "$PYCONSUMER/bin/python" -m pip install --no-index --no-deps "$PYWHEEL"/*.whl'
+              if (( LAST_RC == 0 )); then
+                python3 - "$PYCONSUMER/test_bulk.py" <<'PY'
+          from pathlib import Path
+          import sys
+          source=Path("product/tests/python_sdk_bulk_failures_test.py").read_text()
+          line='sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))'
+          assert source.count(line)==1
+          Path(sys.argv[1]).write_text(source.replace(line,""),encoding="utf-8")
+          PY
+                lane wheel_import 30 "$PYCONSUMER/bin/python" -I -c 'import aip_sdk, pathlib, sys; p=pathlib.Path(aip_sdk.__file__).resolve(); assert pathlib.Path(sys.prefix).resolve() in p.parents; print(p)'
+                if (( LAST_RC == 0 )); then
+                  lane python_installed 120 "$PYCONSUMER/bin/python" -I -W error::ResourceWarning "$PYCONSUMER/test_bulk.py"
+                  prove_count python_installed python 4
+                else skip python_installed import_origin; fi
+              else skip wheel_import install; skip python_installed install; fi
+            else skip wheel_install build; skip wheel_import build; skip python_installed build; fi
+          else skip wheel_build tools; skip wheel_install tools; skip wheel_import tools; skip python_installed tools; fi
+          restore; git diff --exit-code; git diff --cached --exit-code
+          {
+            git rev-parse HEAD HEAD^{tree}
+            git status --porcelain --untracked-files=no
+            df -h "$PWD"
+          } > "$E/final-identity.txt"
+          python3 - "$STATUS" <<'PY'
+          import csv, sys
+          with open(sys.argv[1],encoding="utf-8") as f:
+              rows={r["phase"]:r["status"] for r in csv.DictReader(f,delimiter="\t")}
+          expected=("rt_causal","sdk_causal","sdk_type_causal")
+          required=("rt_final","sdk_baseline_both_wires","sdk_final","python_source","ts_version","sdk_build","sdk_pack",
+                    "sdk_install_offline","sdk_installed","sdk_strict_positive","wheel_tools","wheel_build","wheel_install","wheel_import","python_installed")
+          missing={k:rows.get(k,"NOT_RUN") for k in expected if rows.get(k)!="EXPECTED_NEGATIVE_OBSERVED"}
+          missing.update({k:rows.get(k,"NOT_RUN") for k in required if rows.get(k)!="PASS"})
+          print(rows)
+          if missing:
+              print("Unaccepted scoped lanes:",missing)
+              raise SystemExit(1)
+          PY
+      - name: Preserve raw focused evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: aip-rt-lang-7309
+          path: ${{ runner.temp }}/aip-rt-lang-7309
+          if-no-files-found: error
+          retention-days: 7
