@@ -317,6 +317,19 @@ impl PgAuthStore {
         row.as_ref().map(Self::account_row).transpose()
     }
 
+    /// Whether `subject` is the id of a built-in account. Accounts are bound as principals under `(auth.issuer, <account id>)`, the same
+    /// space an external identity provider's `sub` lives in, so a subject of that exact shape presented by any credential other than
+    /// the provider's own is a namespace collision, never an identity. Only the canonical lowercase hyphenated form is asked about:
+    /// the principal lookup compares the subject as text, so no other spelling could resolve to an account.
+    pub async fn is_account_id(&self, db: &impl GenericClient, subject: &str) -> Result<bool, Error> {
+        match Uuid::parse_str(subject) {
+            Ok(id) if id.hyphenated().to_string() == subject => {}
+            _ => return Ok(false),
+        }
+        let row = db.query_opt(&format!("SELECT 1 FROM {} WHERE id = $1::text::uuid", self.t("aip_accounts")), &[&subject]).await.map_err(dberr)?;
+        Ok(row.is_some())
+    }
+
     /// The account row, locked for the rest of the transaction.
     pub async fn account_locked(&self, db: &impl GenericClient, id: &str) -> Result<Option<Account>, Error> {
         let row = db

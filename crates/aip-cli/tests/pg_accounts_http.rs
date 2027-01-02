@@ -1160,7 +1160,15 @@ async fn a_session_cookie_authenticates_service_requests_only_with_the_session_h
     fx.note_for(9001, "theirs").await;
     assert_eq!(bodies(&fx.cookie_notes(&cookie).await), ["mine"]);
     let subject = fx.subject_of_email(email).await;
-    assert_eq!(bodies(&fx.notes(&fx.external_token(&subject)).await), ["mine"], "the same bound principal is authorized identically by a token");
+    // An IdP token reaches the same actor through a principal the operator bound to it. The one thing it cannot do is name an account
+    // id as its `sub`: that part of the shared `(issuer, subject)` space belongs to the built-in accounts (`auth_equivalence_http.rs`).
+    fx.cli(&["principal", "bind", "--subject", "idp-same-actor", "--actor", &me.to_string()]).await;
+    assert_eq!(
+        bodies(&fx.notes(&fx.external_token("idp-same-actor")).await),
+        ["mine"],
+        "the same actor is authorized identically by a bound IdP token"
+    );
+    assert_refused(&fx.notes(&fx.external_token(&subject)).await, "an IdP token whose sub is an account id is not that account");
 
     // CSRF: a cookie without the header is not a credential. The request is the anonymous one, never the account's.
     let header = format!("__Host-aip_session={cookie}");

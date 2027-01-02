@@ -129,6 +129,7 @@ aip service api-key --config service.json revoke --key-id ID
 - **이미 큐에 들어간 durable job은 API key 폐기나 로그아웃 뒤에도 실행된다.** job은 요청 시점의 principal grant(issuer, subject, actor, `min_iat` 기준)를 담고, 그 grant에는 key id나 로그인 세션 id가 없다. 실행할 때는 기존 외부 JWT와 같은 규칙으로 principal의 `enabled`와 `min_iat`만 다시 확인한다. 따라서 개별 API key 폐기, key 교체, 로그아웃은 이미 큐에 있는 job을 멈추지 못한다. 멈추려면 principal을 폐기하거나(`aip service principal revoke`, `accounts disable`) 비밀번호를 재설정해 `min_iat`를 올려야 한다. grant 형식은 바꾸지 않았다.
 - **쿠키 경로의 CSRF.** `/auth/reissue`와 `/auth/logout`은 쿠키로 인증하고 본문이 비어 있어도 받는다(공유 전송 계층의 동작이고 MySQL 경로와 같다). 기본 `SameSite=Lax`에서는 교차 사이트 POST에 쿠키가 실리지 않는다. `SameSite=None`으로 배포하면 서비스 앞단이나 앱에서 Origin 검사와 CSRF 방어를 따로 해야 한다.
 - `accounts.kid`는 `auth.jwks`의 다른 키와 겹치면 안 된다(위 "동작" 참고).
+- 내장 계정과 외부 IdP는 같은 `(issuer, subject)` 공간을 쓴다(계정 토큰이 `auth.issuer`를 그대로 쓰기 때문이다). 그래서 `accounts`가 켜져 있으면 다른 키로 서명된 토큰의 `sub`가 내장 계정 id이면 그 토큰은 계정이 아니라 "바인딩 없는 subject"로 거부한다(`auth.principal_unbound`, 다른 바인딩 없는 subject와 같은 응답이라 어떤 값이 계정 id인지 드러나지 않는다). 계정 id는 무작위 uuid이므로 정상 IdP의 `sub`와 겹치지 않는다. 운영자가 `principal bind`로 묶은 외부 principal은 그대로 동작한다. 공간 자체를 나누는 `accounts.issuer` 같은 설정은 아직 없다(결정 대기, D-1).
 - 없는 주소와 있는 주소의 처리 시간을 같게 하려는 조치(같은 해시 계산, 같은 트랜잭션 모양, 메일은 응답 뒤에)를 했지만, 데이터베이스 쓰기 한두 번 차이는 남는다. 시간 측정으로 주소 존재를 완전히 숨긴다고 보장하지 않는다.
 
 ## 운영 명령

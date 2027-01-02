@@ -1264,6 +1264,9 @@ impl AccountsRuntime {
         if own && sid.is_none() {
             return Err(TransportError::Rejected("auth.session_ended"));
         }
+        if !own {
+            self.refuse_account_subject(&claims.subject, shared_pool).await?;
+        }
         let session = self.verifier.session_for_verified_claims(&claims, shared_pool).await.map_err(aip_auth::AuthError::into_transport)?;
         let (true, Some(sid)) = (own, sid) else { return Ok((session, None)) };
         let lookup = self.verifier.lookup(shared_pool).await.map_err(aip_auth::AuthError::into_transport)?;
@@ -1272,6 +1275,21 @@ impl AccountsRuntime {
         match live {
             Ok(Ok(true)) => Ok((session, Some(sid.to_owned()))),
             Ok(Ok(false)) => Err(TransportError::Rejected("auth.session_ended")),
+            _ => Err(TransportError::Unavailable),
+        }
+    }
+
+    /// Built-in accounts are principals of `(auth.issuer, <account id>)`, and an external identity provider's tokens carry the same
+    /// `iss`, so a token of another key whose `sub` is an account id would otherwise resolve to that account's actor. The account's
+    /// own credentials (login session, cookie session, API key) never come through here. The refusal is the one of any unbound
+    /// subject, so it does not tell a caller which subjects are accounts, and a lookup failure refuses rather than admits.
+    async fn refuse_account_subject(&self, subject: &str, shared_pool: bool) -> Result<(), TransportError> {
+        let lookup = self.verifier.lookup(shared_pool).await.map_err(aip_auth::AuthError::into_transport)?;
+        let found = tokio::time::timeout(DB_TIMEOUT, self.store.is_account_id(lookup.client(), subject)).await;
+        lookup.finish().await;
+        match found {
+            Ok(Ok(false)) => Ok(()),
+            Ok(Ok(true)) => Err(TransportError::Rejected("auth.principal_unbound")),
             _ => Err(TransportError::Unavailable),
         }
     }
@@ -1412,6 +1430,11 @@ impl Authenticator for AccountsAuthenticator {
             // Auto-provisioning is for identity-provider tokens. A token of this provider or an API key never creates a principal.
             if pg_auth::parse_api_key(token).is_some() || self.0.session_secret(token).is_some() || self.0.is_own_token(token).await {
                 return self.0.verified(token, true).await.map(|(session, _)| session);
+            }
+            // Auto-provisioning finds an existing principal before it creates one, so it needs the same refusal as `verified`. A token
+            // that does not verify falls through to the unchanged path, which reports why.
+            if let Ok(claims) = self.0.verifier.verify_token(token).await {
+                self.0.refuse_account_subject(&claims.subject, true).await?;
             }
             self.0.verifier.provision_or_session_for(token).await.map_err(aip_auth::AuthError::into_transport)
         })
