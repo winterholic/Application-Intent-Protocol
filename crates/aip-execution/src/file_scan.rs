@@ -239,6 +239,13 @@ impl ClamdScanner {
     }
 
     fn permitted(&self, ip: IpAddr) -> bool {
+        // A mapped IPv4 address names the same endpoint. Apply the absolute
+        // link-local denial and independent loopback policy to that address
+        // before the broader private-network option.
+        let ip = match ip {
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(ip),
+            _ => ip,
+        };
         // Link-local ranges hold cloud metadata services; a scanner is never there.
         let link_local = match ip {
             IpAddr::V4(v4) => v4.is_link_local(),

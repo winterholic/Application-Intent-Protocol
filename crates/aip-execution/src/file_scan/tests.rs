@@ -55,20 +55,27 @@ fn scanner_construction_and_address_vetting_are_strict() {
     let strict = ClamdScanner::new("x", 1, secs, false, false).unwrap();
     let private = ClamdScanner::new("x", 1, secs, false, true).unwrap();
     let loopback = ClamdScanner::new("x", 1, secs, true, false).unwrap();
-    let (local, lan, metadata, public) = (["127.0.0.1", "::1"], ["10.1.2.3", "192.168.0.9", "fd00::1"], ["169.254.169.254", "fe80::1"], ["8.8.8.8"]);
+    let both = ClamdScanner::new("x", 1, secs, true, true).unwrap();
+    let local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+    let lan = ["10.1.2.3", "192.168.0.9", "fd00::1", "::ffff:10.1.2.3", "::ffff:192.168.0.9"];
+    let metadata = ["169.254.169.254", "fe80::1", "::ffff:169.254.169.254", "::ffff:169.254.1.2"];
+    let public = ["8.8.8.8", "::ffff:8.8.8.8"];
     for ip in local {
         let ip: IpAddr = ip.parse().unwrap();
-        assert_eq!((strict.permitted(ip), private.permitted(ip), loopback.permitted(ip)), (false, false, true), "{ip}");
+        assert_eq!((strict.permitted(ip), private.permitted(ip), loopback.permitted(ip), both.permitted(ip)), (false, false, true, true), "{ip}");
     }
     for ip in lan {
         let ip: IpAddr = ip.parse().unwrap();
-        assert_eq!((strict.permitted(ip), private.permitted(ip), loopback.permitted(ip)), (false, true, false), "{ip}");
+        assert_eq!((strict.permitted(ip), private.permitted(ip), loopback.permitted(ip), both.permitted(ip)), (false, true, false, true), "{ip}");
     }
     for ip in metadata {
         let ip: IpAddr = ip.parse().unwrap();
-        assert!(!strict.permitted(ip) && !private.permitted(ip) && !loopback.permitted(ip), "{ip}: metadata ranges are never a scanner");
+        assert!(!strict.permitted(ip) && !private.permitted(ip) && !loopback.permitted(ip) && !both.permitted(ip), "{ip}: metadata ranges are never a scanner");
     }
-    assert!(strict.permitted("8.8.8.8".parse().unwrap()) && public.len() == 1);
+    for ip in public {
+        let ip: IpAddr = ip.parse().unwrap();
+        assert!(strict.permitted(ip) && private.permitted(ip) && loopback.permitted(ip) && both.permitted(ip), "{ip}");
+    }
 }
 
 /// A stand-in `clamd`: speaks the INSTREAM framing, reports `FOUND` when the payload contains `EICAR-MARKER`, and can be told to
