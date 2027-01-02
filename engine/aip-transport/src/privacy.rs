@@ -567,10 +567,7 @@ async fn lock_account(tx: &tokio_postgres::Transaction<'_>, infra: &str, actor_i
 /// must hold the same account lock as the insert.
 async fn live_export_count(db: &impl GenericClient, infra: &str, actor_id: i64) -> R<i64> {
     Ok(db
-        .query_one(
-            &format!("SELECT count(*) FROM {infra}.aip_privacy_exports WHERE actor_id=$1 AND expires_at > clock_timestamp()"),
-            &[&actor_id],
-        )
+        .query_one(&format!("SELECT count(*) FROM {infra}.aip_privacy_exports WHERE actor_id=$1 AND expires_at > clock_timestamp()"), &[&actor_id])
         .await
         .map_err(db_error)?
         .get(0))
