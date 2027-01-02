@@ -1574,6 +1574,7 @@ fn read_bounded_utf8(reader: impl Read, limit: usize, code: &str, subject: &str)
 pub use spike_v1_fixture::codes as definition_registry;
 mod accounts_cli;
 mod accounts_config;
+mod accounts_limit;
 mod credentials;
 mod effective_config;
 #[cfg(feature = "mysql")]

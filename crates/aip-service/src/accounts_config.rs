@@ -47,6 +47,27 @@ pub struct AccountsConfig {
     pub api_keys: ApiKeysConfig,
     #[serde(default)]
     pub login_lockout: LockoutConfig,
+    /// Limits of the `/auth/*` routes enforced by this provider (the credential routes are not behind the service's own rate limit).
+    #[serde(default)]
+    pub rate_limit: RateLimitConfig,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RateLimitConfig {
+    /// Requests per minute the credential routes (login, signup, mailbox, password) accept in total. The routes that only read or end a
+    /// session (check-email, reissue, logout) have five times this budget of their own.
+    #[serde(default = "default_global_per_minute")]
+    pub global_per_minute: u32,
+    /// Requests per minute for one address (login, signup and recovery). Not a substitute for a per-client limit in front of the service.
+    #[serde(default = "default_email_per_minute")]
+    pub per_email_per_minute: u32,
+}
+
+impl Default for RateLimitConfig {
+    fn default() -> Self {
+        Self { global_per_minute: default_global_per_minute(), per_email_per_minute: default_email_per_minute() }
+    }
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -168,6 +189,11 @@ pub struct MailConfig {
     /// A new code is refused until this long after the previous one, so the route cannot be used to flood a mailbox.
     #[serde(default = "default_resend")]
     pub resend_interval_secs: u32,
+    /// Wrong recovery answers an account accepts per `recovery_window_secs` in total. A fresh code does not reset this count.
+    #[serde(default = "default_recovery_failures")]
+    pub recovery_max_failures: u32,
+    #[serde(default = "default_recovery_window")]
+    pub recovery_window_secs: u32,
 }
 
 #[derive(Deserialize)]
@@ -248,6 +274,18 @@ fn default_attempts() -> u32 {
 }
 fn default_resend() -> u32 {
     60
+}
+fn default_recovery_failures() -> u32 {
+    10
+}
+fn default_recovery_window() -> u32 {
+    3600
+}
+fn default_global_per_minute() -> u32 {
+    600
+}
+fn default_email_per_minute() -> u32 {
+    10
 }
 fn default_key_days() -> u32 {
     365
@@ -332,7 +370,10 @@ impl AccountsConfig {
                 || mail.code_ttl_secs == 0
                 || mail.reset_ttl_secs == 0
                 || mail.max_attempts == 0
-                || mail.resend_interval_secs > 3600)
+                || mail.resend_interval_secs > 3600
+                || mail.recovery_max_failures == 0
+                || mail.recovery_window_secs == 0
+                || mail.recovery_window_secs > 86_400)
         {
             return Err("accounts.mail의 수명·시도 횟수는 0보다 커야 하고 resend_interval_secs는 3600 이하여야 함");
         }
@@ -345,6 +386,9 @@ impl AccountsConfig {
             || self.login_lockout.lock_secs > 86_400
         {
             return Err("accounts.login_lockout 값이 올바르지 않음");
+        }
+        if !(1..=1_000_000).contains(&self.rate_limit.global_per_minute) || !(1..=10_000).contains(&self.rate_limit.per_email_per_minute) {
+            return Err("accounts.rate_limit 값은 1 이상 global 1000000 이하, per_email 10000 이하여야 함");
         }
         Ok(Checked { policy })
     }
@@ -386,7 +430,11 @@ pub(crate) fn effective_fields(config: &crate::Config, raw: &Value, fields: &mut
         put("mail.reset_ttl_secs", json!(mail.reset_ttl_secs), &["mail", "reset_ttl_secs"]);
         put("mail.max_attempts", json!(mail.max_attempts), &["mail", "max_attempts"]);
         put("mail.resend_interval_secs", json!(mail.resend_interval_secs), &["mail", "resend_interval_secs"]);
+        put("mail.recovery_max_failures", json!(mail.recovery_max_failures), &["mail", "recovery_max_failures"]);
+        put("mail.recovery_window_secs", json!(mail.recovery_window_secs), &["mail", "recovery_window_secs"]);
     }
+    put("rate_limit.global_per_minute", json!(accounts.rate_limit.global_per_minute), &["rate_limit", "global_per_minute"]);
+    put("rate_limit.per_email_per_minute", json!(accounts.rate_limit.per_email_per_minute), &["rate_limit", "per_email_per_minute"]);
 }
 
 #[cfg(test)]
@@ -415,6 +463,9 @@ mod tests {
         assert_eq!((config.password.min_chars, config.password.max_chars), (8, 128));
         assert!(config.mail.is_none() && !config.api_keys.enabled);
         assert_eq!((config.login_lockout.max_failures, config.login_lockout.lock_secs), (10, 300));
+        assert_eq!((config.rate_limit.global_per_minute, config.rate_limit.per_email_per_minute), (600, 10));
+        let mail = parse(json!({"mail": {"integration": "m"}})).unwrap().mail.unwrap();
+        assert_eq!((mail.recovery_max_failures, mail.recovery_window_secs), (10, 3600));
     }
 
     #[test]
@@ -441,6 +492,7 @@ mod tests {
             json!({"api_keys": {"nope": 1}}),
             json!({"actor_fields": {"nope": "x"}}),
             json!({"login_lockout": {"nope": 1}}),
+            json!({"rate_limit": {"nope": 1}}),
             json!({"signup": "maybe"}),
         ] {
             assert!(parse(extra.clone()).is_err(), "{extra}");
@@ -473,6 +525,10 @@ mod tests {
         assert!(refused(json!({"api_keys": {"max_lifetime_days": MAX_API_KEY_DAYS + 1}})));
         assert!(refused(json!({"mail": {"integration": "m", "max_attempts": 0}})));
         assert!(refused(json!({"login_lockout": {"max_failures": 0}})));
+        assert!(refused(json!({"mail": {"integration": "m", "recovery_max_failures": 0}})));
+        assert!(refused(json!({"mail": {"integration": "m", "recovery_window_secs": 0}})));
+        assert!(refused(json!({"rate_limit": {"global_per_minute": 0}})));
+        assert!(refused(json!({"rate_limit": {"per_email_per_minute": 0}})));
     }
 
     #[test]

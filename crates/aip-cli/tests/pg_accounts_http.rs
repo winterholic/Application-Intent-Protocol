@@ -64,6 +64,8 @@ async fn http(address: &str, path: &str, headers: &[(&str, &str)], body: &Value)
 struct Mailer {
     port: u16,
     sent: Arc<Mutex<Vec<Value>>>,
+    /// While set, the provider answers 500 (the mail is still recorded as attempted).
+    fail: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Mailer {
@@ -72,10 +74,13 @@ impl Mailer {
         let port = listener.local_addr().unwrap().port();
         let sent = Arc::new(Mutex::new(Vec::<Value>::new()));
         let log = sent.clone();
+        let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let failing = fail.clone();
         tokio::spawn(async move {
             loop {
                 let Ok((mut socket, _)) = listener.accept().await else { return };
                 let log = log.clone();
+                let failing = failing.clone();
                 tokio::spawn(async move {
                     let mut raw = Vec::new();
                     let mut buffer = [0u8; 4096];
@@ -97,15 +102,30 @@ impl Mailer {
                         if let Ok(value) = serde_json::from_str::<Value>(body) {
                             log.lock().unwrap().push(value);
                         }
+                        let status = if failing.load(std::sync::atomic::Ordering::SeqCst) { "500 Internal Server Error" } else { "200 OK" };
                         let _ = socket
-                            .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+                            .write_all(
+                                format!("HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}")
+                                    .as_bytes(),
+                            )
                             .await;
                         return;
                     }
                 });
             }
         });
-        Self { port, sent }
+        Self { port, sent, fail }
+    }
+
+    /// Mail to a recovery request leaves after the answer, so tests wait for it.
+    async fn wait_for(&self, to: &str, count: usize) {
+        for _ in 0..100 {
+            if self.count_for(to) >= count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{count} mails to {to} did not arrive: {:?}", self.sent.lock().unwrap());
     }
 
     /// The newest code mailed to `to`.
@@ -131,6 +151,7 @@ struct Fixture {
     db: spike_v2_read::OwnedConnection,
     mailer: Mailer,
     external_key: RsaPrivateKey,
+    signing_key: RsaPrivateKey,
 }
 
 impl Fixture {
@@ -155,6 +176,7 @@ impl Fixture {
             "actor": "Member", "signing_key_file": "signing.pem", "kid": "acct", "signup": "open",
             "actor_fields": {"email": "email", "display_name": "name"},
             "mail": {"integration": "mail_send", "max_attempts": 3, "resend_interval_secs": 1},
+            "rate_limit": {"per_email_per_minute": 1000},
         });
         for (key, value) in accounts.as_object().unwrap() {
             declaration[key] = value.clone();
@@ -175,8 +197,19 @@ impl Fixture {
         )
         .unwrap();
         let db = spike_v2_read::connect_owned_with_url(DB).await.unwrap();
-        let mut fixture =
-            Self { _dir: dir, schema, infra, config, child: None, address: String::new(), fingerprint: String::new(), db, mailer, external_key };
+        let mut fixture = Self {
+            _dir: dir,
+            schema,
+            infra,
+            config,
+            child: None,
+            address: String::new(),
+            fingerprint: String::new(),
+            db,
+            mailer,
+            external_key,
+            signing_key: signing,
+        };
         fixture.cli(&["init", file.to_str().unwrap()]).await;
         // `provision` installs the account tables with the migration role; the server then only uses them.
         fixture.cli(&["provision"]).await;
@@ -295,12 +328,19 @@ impl Fixture {
     }
 
     fn external_token(&self, subject: &str) -> String {
+        self.token_signed(&self.external_key, "ext", json!({"sub": subject}))
+    }
+
+    /// A token for `extra["sub"]` signed with `key` under `kid`; `extra` adds claims (for example `sid`).
+    fn token_signed(&self, key: &RsaPrivateKey, kid: &str, extra: Value) -> String {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let mut header = Header::new(Algorithm::RS256);
         header.typ = Some("at+jwt".into());
-        header.kid = Some("ext".into());
-        let key = EncodingKey::from_rsa_der(self.external_key.to_pkcs1_der().unwrap().as_bytes());
-        encode(&header, &json!({"iss": ISSUER, "aud": AUDIENCE, "sub": subject, "iat": now, "nbf": now, "exp": now + 300}), &key).unwrap()
+        header.kid = Some(kid.into());
+        let key = EncodingKey::from_rsa_der(key.to_pkcs1_der().unwrap().as_bytes());
+        let mut claims = json!({"iss": ISSUER, "aud": AUDIENCE, "iat": now, "nbf": now, "exp": now + 300});
+        claims.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        encode(&header, &claims, &key).unwrap()
     }
 }
 
@@ -471,6 +511,11 @@ async fn failures_are_generic_and_the_caller_never_chooses_an_actor_or_role() {
     for (body, reason) in [
         (json!({"email": "x@example.com", "password": "short", "name": "Test User"}), "password_length"),
         (json!({"email": "not-an-email", "password": PASSWORD, "name": "Test User"}), "email_invalid"),
+        (json!({"email": "a<b@example.com", "password": PASSWORD, "name": "Test User"}), "email_invalid"),
+        (json!({"email": "a,b@example.com", "password": PASSWORD, "name": "Test User"}), "email_invalid"),
+        (json!({"email": "a\"b@example.com", "password": PASSWORD, "name": "Test User"}), "email_invalid"),
+        (json!({"email": "a@exa_mple.com", "password": PASSWORD, "name": "Test User"}), "email_invalid"),
+        (json!({"email": "a@例え.jp", "password": PASSWORD, "name": "Test User"}), "email_invalid"),
         (json!({"email": "x@example.com", "password": PASSWORD, "name": "T"}), "name_length"),
         (json!({"email": "x@example.com", "password": PASSWORD}), "name_required"),
     ] {
@@ -520,9 +565,12 @@ async fn recovery_by_mailed_code_is_attempt_limited_and_ends_every_older_session
     let ghost = fx.auth("/auth/email/verification", json!({"email": "ghost@example.com"}), None, None).await;
     assert_eq!((ask.status, ghost.status), (200, 200));
     assert_eq!(ask.body, ghost.body);
+    fx.mailer.wait_for(email, 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!((fx.mailer.count_for(email), fx.mailer.count_for("ghost@example.com")), (1, 0));
     let code = fx.mailer.code_for(email);
-    let wrong = if code == "000000" { "111111" } else { "000000" };
+    assert_eq!(code.len(), 8, "a code asked for without a session has eight digits");
+    let wrong = if code == "00000000" { "11111111" } else { "00000000" };
 
     // Three wrong answers lock the code; the right one no longer works.
     for _ in 0..3 {
@@ -536,7 +584,7 @@ async fn recovery_by_mailed_code_is_attempt_limited_and_ends_every_older_session
     // A new code is refused until the resend interval has passed, then replaces the locked one.
     tokio::time::sleep(Duration::from_millis(1200)).await;
     fx.auth("/auth/email/verification", json!({"email": email}), None, None).await;
-    assert_eq!(fx.mailer.count_for(email), 2);
+    fx.mailer.wait_for(email, 2).await;
     let fresh = fx.mailer.code_for(email);
     let exchanged = fx.auth("/auth/password/verification", json!({"email": email, "code": fresh}), None, None).await;
     assert_eq!(exchanged.status, 200, "{}", exchanged.body);
@@ -591,6 +639,7 @@ async fn a_password_change_with_a_session_ends_the_other_sessions_and_keeps_this
     let ask = fx.auth("/auth/email/verification", json!({}), None, Some(&two_access)).await;
     assert_eq!(ask.status, 200, "{}", ask.body);
     let code = fx.mailer.code_for(email);
+    assert_eq!(code.len(), 6, "a code asked for with a session keeps the six digits of the MySQL adapter");
     let too_soon = fx.auth("/auth/email/verification", json!({}), None, Some(&two_access)).await;
     assert_eq!(
         (too_soon.status, too_soon.body["reason"].as_str()),
@@ -808,5 +857,162 @@ async fn repeated_wrong_passwords_lock_the_account_behind_the_same_generic_answe
     assert_eq!((locked.status, without_request_id(&locked)), (401, generic), "{}", locked.body);
     fx.sql("UPDATE {infra}.aip_accounts SET locked_until = clock_timestamp() - interval '1 second'").await;
     assert_eq!(fx.login(email, PASSWORD).await.status, 200, "the lock ends by itself");
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn wrong_recovery_answers_accumulate_across_reissued_codes() {
+    let fx = Fixture::start(json!({"mail": {"integration": "mail_send", "max_attempts": 3, "resend_interval_secs": 1, "recovery_max_failures": 4, "recovery_window_secs": 3600}})).await;
+    let email = "guess@example.com";
+    assert_eq!(fx.signup(email).await.status, 201);
+    let ask = |n: usize| {
+        let fx = &fx;
+        async move {
+            fx.auth("/auth/email/verification", json!({"email": email}), None, None).await;
+            fx.mailer.wait_for(email, n).await;
+            fx.mailer.code_for(email)
+        }
+    };
+    let wrong = |code: &str| if code.starts_with('0') { "99999999".to_owned() } else { "00000000".to_owned() };
+    let exchange = |code: String| {
+        let fx = &fx;
+        async move { fx.auth("/auth/password/verification", json!({"email": email, "code": code}), None, None).await }
+    };
+    let first = ask(1).await;
+    for _ in 0..3 {
+        assert_eq!(exchange(wrong(&first)).await.status, 400);
+    }
+    // A fresh code resets the per-code count (3) but not the account's window (4 wrong answers in an hour).
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let second = ask(2).await;
+    assert_eq!(exchange(wrong(&second)).await.status, 400);
+    assert_eq!(fx.scalar("SELECT failures::text FROM {infra}.aip_auth_recovery_failures").await, "4");
+    let refused = exchange(second.clone()).await;
+    assert_eq!(
+        (refused.status, refused.body["reason"].as_str()),
+        (400, Some("verification_invalid")),
+        "the right code is refused once the window is used up: {}",
+        refused.body
+    );
+    assert!(refused.body.get("reset_token").is_none());
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let third = ask(3).await;
+    assert_ne!(exchange(third.clone()).await.status, 200, "reissuing does not buy more guesses");
+
+    // The window passes: the account can recover again.
+    fx.sql("UPDATE {infra}.aip_auth_recovery_failures SET window_start = clock_timestamp() - interval '2 hours'").await;
+    let ok = exchange(third).await;
+    assert_eq!(ok.status, 200, "{}", ok.body);
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn credential_routes_are_rate_limited_per_address_and_in_total() {
+    let fx = Fixture::start(json!({"rate_limit": {"global_per_minute": 1000, "per_email_per_minute": 3}})).await;
+    assert_eq!(fx.signup("limited@example.com").await.status, 201);
+    assert_eq!(fx.login("limited@example.com", PASSWORD).await.status, 200);
+    assert_eq!(fx.login("limited@example.com", PASSWORD).await.status, 200);
+    let limited = fx.login("limited@example.com", PASSWORD).await;
+    assert_eq!(
+        (limited.status, &limited.body["code"], &limited.body["reason"]),
+        (429, &json!("WIRE.RATE_LIMITED"), &json!("rate_limited")),
+        "{}",
+        limited.body
+    );
+    assert_eq!(fx.login("someone-else@example.com", PASSWORD).await.status, 401, "another address has its own budget");
+    fx.finish().await;
+
+    let fx = Fixture::start(json!({"rate_limit": {"global_per_minute": 3, "per_email_per_minute": 100}})).await;
+    for n in 0..3 {
+        assert_eq!(fx.login(&format!("u{n}@example.com"), PASSWORD).await.status, 401);
+    }
+    assert_eq!(fx.login("u9@example.com", PASSWORD).await.status, 429, "the total budget of the hashing routes is spent");
+    let free = fx.auth("/auth/check-email", json!({"email": "free@example.com"}), None, None).await;
+    assert_eq!(free.status, 200, "routes that do not hash have a budget of their own: {}", free.body);
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failing_mail_provider_does_not_tell_recovery_callers_which_addresses_exist() {
+    let fx = Fixture::start(json!({})).await;
+    let email = "mailfail@example.com";
+    let signup = fx.signup(email).await;
+    fx.mailer.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    let real = fx.auth("/auth/email/verification", json!({"email": email}), None, None).await;
+    let ghost = fx.auth("/auth/email/verification", json!({"email": "nobody@example.com"}), None, None).await;
+    assert_eq!((real.status, ghost.status), (200, 200), "{} {}", real.body, ghost.body);
+    assert_eq!(real.body, ghost.body);
+    fx.mailer.wait_for(email, 1).await;
+    // A caller with a session is told: that route is about their own mailbox.
+    let own = fx.auth("/auth/email/verification", json!({}), None, Some(&access_of(&signup))).await;
+    assert_eq!((own.status, own.body["reason"].as_str()), (503, Some("mail_failed")), "{}", own.body);
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_signing_key_not_a_sid_claim_decides_whether_a_token_is_a_built_in_session() {
+    let fx = Fixture::start(json!({})).await;
+    let signup = fx.signup("kid@example.com").await;
+    let subject = claims(&access_of(&signup))["sub"].as_str().unwrap().to_owned();
+    fx.sql("INSERT INTO {schema}.member(id, email, name) VALUES (9004, 'sid@example.com', 'Sid')").await;
+    fx.note_for(9004, "oidc").await;
+    fx.cli(&["principal", "bind", "--subject", "idp-sid", "--actor", "9004"]).await;
+
+    // Standard OIDC providers send `sid` too. Their tokens are external tokens: no login-session lookup applies.
+    let external = fx.token_signed(&fx.external_key, "ext", json!({"sub": "idp-sid", "sid": "an-idp-session-id"}));
+    assert_eq!(bodies(&fx.notes(&external).await), ["oidc"], "an external token with a sid claim is served");
+    // A token of the provider's own key is a built-in session or nothing.
+    let no_sid = fx.token_signed(&fx.signing_key, "acct", json!({"sub": subject}));
+    assert_refused(&fx.notes(&no_sid).await, "own key, no login session");
+    let dead_sid = fx.token_signed(&fx.signing_key, "acct", json!({"sub": subject, "sid": uuid::Uuid::new_v4().to_string()}));
+    assert_refused(&fx.notes(&dead_sid).await, "own key, no such session");
+    assert_eq!(bodies(&fx.notes(&access_of(&signup)).await).len(), 0, "the real session still works (this account has no notes)");
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ended_sessions_are_cleared_by_ordinary_traffic_after_the_replay_grace() {
+    let fx = Fixture::start(json!({})).await;
+    let email = "purge@example.com";
+    let one = fx.signup(email).await;
+    let two = fx.login(email, PASSWORD).await;
+    for reply in [&one, &two] {
+        fx.auth("/auth/logout", json!({}), Some(&refresh_of(reply)), None).await;
+    }
+    let old = claims(&access_of(&one))["sid"].as_str().unwrap().to_owned();
+    let recent = claims(&access_of(&two))["sid"].as_str().unwrap().to_owned();
+    fx.sql(&format!("UPDATE {{infra}}.aip_auth_sessions SET revoked_at = clock_timestamp() - interval '8 days' WHERE family = '{old}'::uuid")).await;
+    fx.sql(&format!("UPDATE {{infra}}.aip_auth_sessions SET revoked_at = clock_timestamp() - interval '1 day' WHERE family = '{recent}'::uuid"))
+        .await;
+    // Reissue without a cookie is the cheapest request that takes the same path as every other; about one in 32 runs the clean-up.
+    let mut gone = false;
+    for _ in 0..600 {
+        fx.auth("/auth/reissue", json!({}), None, None).await;
+        if fx.scalar(&format!("SELECT count(*)::text FROM {{infra}}.aip_auth_sessions WHERE family = '{old}'::uuid")).await == "0" {
+            gone = true;
+            break;
+        }
+    }
+    assert!(gone, "a session ended a week ago was never cleared");
+    assert_eq!(
+        fx.scalar(&format!("SELECT count(*)::text FROM {{infra}}.aip_auth_sessions WHERE family = '{recent}'::uuid")).await,
+        "1",
+        "a session that ended a day ago is still recognisable as a replay"
+    );
+    assert_eq!(
+        fx.scalar(&format!("SELECT count(*)::text FROM {{infra}}.aip_auth_refresh_tokens WHERE family = '{old}'::uuid")).await,
+        "0",
+        "its tokens go with it"
+    );
+    fx.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn installing_the_storage_from_several_processes_at_once_succeeds() {
+    let fx = Fixture::start(json!({})).await;
+    let runs = [fx.run(&["provision"], &[]), fx.run(&["provision"], &[]), fx.run(&["provision"], &[]), fx.run(&["provision"], &[])];
+    for output in futures_util::future::join_all(runs).await {
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
     fx.finish().await;
 }

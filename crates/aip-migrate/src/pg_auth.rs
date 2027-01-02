@@ -51,9 +51,13 @@ fn valid_infra(infra: &str) -> bool {
 }
 
 /// The installation statements, idempotent. Objects created here are new; nothing existing is altered.
+///
+/// The statements run in one transaction under an advisory lock of their own, so instances that start or provision at the same time
+/// install one after the other instead of racing on `CREATE ... IF NOT EXISTS`.
 pub fn ddl(infra: &str) -> String {
     format!(
-        "CREATE SCHEMA IF NOT EXISTS {infra}; \
+        "BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('aip-accounts-ddl:{infra}', 0::bigint)); \
+         CREATE SCHEMA IF NOT EXISTS {infra}; \
          CREATE TABLE IF NOT EXISTS {infra}.aip_accounts (\
             id uuid PRIMARY KEY DEFAULT gen_random_uuid(), \
             email text NOT NULL CHECK (char_length(email) BETWEEN 3 AND 255), \
@@ -84,7 +88,10 @@ pub fn ddl(infra: &str) -> String {
             secret_hash bytea NOT NULL CHECK (octet_length(secret_hash) = 32), \
             issuer text NOT NULL, subject text NOT NULL, label text, \
             created_at timestamptz NOT NULL, expires_at timestamptz, revoked_at timestamptz, revoked_reason text, replaced_by text); \
-         CREATE INDEX IF NOT EXISTS aip_api_keys_subject ON {infra}.aip_api_keys (issuer, subject)"
+         CREATE INDEX IF NOT EXISTS aip_api_keys_subject ON {infra}.aip_api_keys (issuer, subject); \
+         CREATE TABLE IF NOT EXISTS {infra}.aip_auth_recovery_failures (\
+            subject text PRIMARY KEY, failures integer NOT NULL CHECK (failures >= 0), window_start timestamptz NOT NULL); \
+         COMMIT"
     )
 }
 
@@ -203,6 +210,9 @@ pub struct PgAuthStore {
     infra: String,
     policy: SessionPolicy,
     max_attempts: u32,
+    /// Wrong recovery answers an account accepts in `recovery_window_secs`, however often its code is reissued.
+    recovery_max_failures: i32,
+    recovery_window_secs: i64,
 }
 
 impl PgAuthStore {
@@ -214,7 +224,23 @@ impl PgAuthStore {
         if max_attempts == 0 {
             return Err(Error::InvalidPolicy);
         }
-        Ok(Self { infra, policy: policy.validate().map_err(|_| Error::InvalidPolicy)?, max_attempts })
+        Ok(Self {
+            infra,
+            policy: policy.validate().map_err(|_| Error::InvalidPolicy)?,
+            max_attempts,
+            recovery_max_failures: 10,
+            recovery_window_secs: 3600,
+        })
+    }
+
+    /// The cumulative limit of wrong recovery answers per account and window. Reissuing a code does not reset it.
+    pub fn with_recovery_limit(mut self, max_failures: u32, window_secs: u32) -> Result<Self, Error> {
+        if max_failures == 0 || window_secs == 0 {
+            return Err(Error::InvalidPolicy);
+        }
+        self.recovery_max_failures = i32::try_from(max_failures).map_err(|_| Error::InvalidPolicy)?;
+        self.recovery_window_secs = i64::from(window_secs);
+        Ok(self)
     }
 
     fn t(&self, name: &str) -> String {
@@ -530,17 +556,41 @@ impl PgAuthStore {
     /// Deletes sessions that ended (expired or revoked) at least `grace_secs` ago with their tokens, at most `limit` per call. A
     /// replayed token is only recognised while its row exists, so the grace period is how long a stolen token stays detectable.
     pub async fn purge(&self, db: &impl GenericClient, grace_secs: i64, limit: i64) -> Result<u64, Error> {
-        db.execute(
-            &format!(
-                "DELETE FROM {} WHERE family IN (SELECT family FROM {} WHERE LEAST(absolute_expires_at, COALESCE(revoked_at, absolute_expires_at)) \
-                 <= clock_timestamp() - ($1::bigint * interval '1 second') LIMIT $2)",
-                self.t("aip_auth_sessions"),
-                self.t("aip_auth_sessions")
-            ),
-            &[&grace_secs, &limit],
-        )
-        .await
-        .map_err(dberr)
+        let sessions = db
+            .execute(
+                &format!(
+                    "DELETE FROM {} WHERE family IN (SELECT family FROM {} WHERE LEAST(absolute_expires_at, COALESCE(revoked_at, absolute_expires_at)) \
+                     <= clock_timestamp() - ($1::bigint * interval '1 second') LIMIT $2)",
+                    self.t("aip_auth_sessions"),
+                    self.t("aip_auth_sessions")
+                ),
+                &[&grace_secs, &limit],
+            )
+            .await
+            .map_err(dberr)?;
+        // Spent challenges and counting windows that no longer limit anything.
+        let challenges = db
+            .execute(
+                &format!(
+                    "DELETE FROM {t} WHERE (subject, purpose) IN (SELECT subject, purpose FROM {t} WHERE expires_at <= clock_timestamp() \
+                     - ($1::bigint * interval '1 second') LIMIT $2)",
+                    t = self.t("aip_auth_challenges")
+                ),
+                &[&grace_secs, &limit],
+            )
+            .await
+            .map_err(dberr)?;
+        let windows = db
+            .execute(
+                &format!(
+                    "DELETE FROM {t} WHERE subject IN (SELECT subject FROM {t} WHERE window_start <= clock_timestamp() - ($1::bigint * interval '1 second') LIMIT $2)",
+                    t = self.t("aip_auth_recovery_failures")
+                ),
+                &[&self.recovery_window_secs, &limit],
+            )
+            .await
+            .map_err(dberr)?;
+        Ok(sessions + challenges + windows)
     }
 
     // ---- mailbox challenges ---------------------------------------------------------------------------------------------------
@@ -588,8 +638,68 @@ impl PgAuthStore {
         Ok(())
     }
 
-    /// Judges a presented secret. The row is locked while it is judged, so concurrent guesses are counted one by one.
+    /// Whether `secret` is the live, unlocked challenge of the subject, without spending or counting anything. It lets a caller do
+    /// expensive work only for a request that can succeed; `redeem` still decides.
+    pub async fn peek_challenge(&self, db: &impl GenericClient, subject: &str, purpose: Purpose, secret: &str) -> Result<bool, Error> {
+        if self.recovery_locked(db, subject, false).await? {
+            return Ok(false);
+        }
+        let row = db
+            .query_opt(
+                &format!(
+                    "SELECT secret_hash, attempts FROM {} WHERE subject = $1 AND purpose = $2 AND expires_at > clock_timestamp()",
+                    self.t("aip_auth_challenges")
+                ),
+                &[&subject, &purpose.name()],
+            )
+            .await
+            .map_err(dberr)?;
+        let Some(row) = row else { return Ok(false) };
+        let (stored, attempts): (Vec<u8>, i32) = (row.try_get(0).map_err(dberr)?, row.try_get(1).map_err(dberr)?);
+        Ok(u32::try_from(attempts).unwrap_or(u32::MAX) < self.max_attempts && constant_time_eq(&stored, &Self::secret_hash(purpose, subject, secret)))
+    }
+
+    /// True while the account has used up its wrong answers of the current window.
+    async fn recovery_locked(&self, db: &impl GenericClient, subject: &str, lock_row: bool) -> Result<bool, Error> {
+        let row = db
+            .query_opt(
+                &format!(
+                    "SELECT failures >= $2 FROM {} WHERE subject = $1 AND window_start > clock_timestamp() - ($3::bigint * interval '1 second'){}",
+                    self.t("aip_auth_recovery_failures"),
+                    if lock_row { " FOR UPDATE" } else { "" }
+                ),
+                &[&subject, &self.recovery_max_failures, &self.recovery_window_secs],
+            )
+            .await
+            .map_err(dberr)?;
+        match row {
+            Some(row) => row.try_get(0).map_err(dberr),
+            None => Ok(false),
+        }
+    }
+
+    async fn note_recovery_failure(&self, db: &impl GenericClient, subject: &str) -> Result<(), Error> {
+        db.execute(
+            &format!(
+                "INSERT INTO {t} (subject, failures, window_start) VALUES ($1, 1, clock_timestamp()) \
+                 ON CONFLICT (subject) DO UPDATE SET \
+                   failures = CASE WHEN {t}.window_start <= clock_timestamp() - ($2::bigint * interval '1 second') THEN 1 ELSE {t}.failures + 1 END, \
+                   window_start = CASE WHEN {t}.window_start <= clock_timestamp() - ($2::bigint * interval '1 second') THEN clock_timestamp() ELSE {t}.window_start END",
+                t = self.t("aip_auth_recovery_failures")
+            ),
+            &[&subject, &self.recovery_window_secs],
+        )
+        .await
+        .map_err(dberr)?;
+        Ok(())
+    }
+
+    /// Judges a presented secret. The row is locked while it is judged, so concurrent guesses are counted one by one. Wrong answers
+    /// also count against the account's window, which a fresh code does not reset: reissuing is not a way to more guesses.
     pub async fn redeem(&self, db: &impl GenericClient, subject: &str, purpose: Purpose, secret: &str) -> Result<Verdict, Error> {
+        if self.recovery_locked(db, subject, true).await? {
+            return Ok(Verdict::Locked);
+        }
         let row = db
             .query_opt(
                 &format!(
@@ -621,6 +731,7 @@ impl PgAuthStore {
         )
         .await
         .map_err(dberr)?;
+        self.note_recovery_failure(db, subject).await?;
         Ok(Verdict::Wrong)
     }
 
@@ -638,6 +749,7 @@ impl PgAuthStore {
     /// Ends every challenge of a subject (a password change or a suspension).
     pub async fn clear_challenges(&self, db: &impl GenericClient, subject: &str) -> Result<(), Error> {
         db.execute(&format!("DELETE FROM {} WHERE subject = $1", self.t("aip_auth_challenges")), &[&subject]).await.map_err(dberr)?;
+        db.execute(&format!("DELETE FROM {} WHERE subject = $1", self.t("aip_auth_recovery_failures")), &[&subject]).await.map_err(dberr)?;
         Ok(())
     }
 

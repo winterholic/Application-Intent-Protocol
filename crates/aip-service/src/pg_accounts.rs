@@ -12,12 +12,14 @@
 //! (`mysql_auth`), so one client serves both. Differences are additive: `signup` needs `accounts.signup = "open"`, and the mailbox routes
 //! also answer callers without a session (password recovery), see `send_email_code`.
 use crate::accounts_config::{AccountsConfig, Signup};
+use crate::accounts_limit::AuthLimits;
 use crate::diagnostics::error;
 use aip_auth::issuer::LocalIssuer;
 use aip_auth::{AuthenticatorImpl, VerifiedClaims};
 use aip_migrate::pg_auth::{self, Account, Consume, Issued, PgAuthStore, Purpose, Verdict};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use spike_v2_read::id_wire::IdWire;
 use spike_v2_read::sqlgen::{self, Dialect};
@@ -25,7 +27,7 @@ use spike_v6_transport::auth::{AuthError as TransportError, Authenticator, Durab
 use spike_v6_transport::credential_auth::{AuthReply, AuthRequest, CredentialAuth};
 use spike_v6_transport::pool::{ConnectionPool, PooledConnection};
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 use tokio_postgres::Transaction;
 
@@ -36,6 +38,16 @@ type Future<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Sen
 const MAX_CONCURRENT_HASHING: usize = 4;
 const HASH_QUEUE: Duration = Duration::from_secs(5);
 const DB_TIMEOUT: Duration = Duration::from_secs(5);
+/// Recovery mail of the session-less routes is sent after the answer; at most this many deliveries are in flight, the rest are skipped
+/// (the per-address and global limits already bound how many requests get here).
+const MAX_MAIL_TASKS: usize = 32;
+/// About one login or reissue in this many clears ended sessions and spent challenges, a few hundred rows at a time. A replayed refresh
+/// token is only recognised while its session row exists, so ended sessions are kept this long first.
+const PURGE_ODDS: u128 = 32;
+const PURGE_GRACE_SECS: i64 = 7 * 86_400;
+const PURGE_BATCH: i64 = 200;
+/// A subject no account has: the work of a lookup that found nothing is the work of one that found something.
+const NO_SUBJECT: &str = "-";
 /// A session of an API key is only a horizon for the request: the key row is re-read at every use.
 const KEY_SESSION_SECS: i64 = 900;
 /// argon2id, 19 MiB, 2 passes, 1 lane: the OWASP minimum for argon2id. A stored hash keeps the parameters it was made with and is
@@ -102,15 +114,31 @@ fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-/// The same reading of an address the login routes use everywhere: one `@`, a dotted domain, no whitespace or control character, within
-/// the stored column's 255 bytes.
+/// An address the provider accepts: a local part of letters, digits and `._%+-` (no leading, trailing or doubled dot), and a domain of
+/// at least two ASCII labels (letters, digits, inner hyphens; an internationalised name must be given in its `xn--` form) whose last
+/// label is not all digits. Stricter than RFC 5322 on purpose: what is stored is what a mail provider and a template can carry.
 pub(crate) fn valid_email(email: &str) -> bool {
-    email.len() >= 3
-        && email.len() <= 255
-        && email
-            .split_once('@')
-            .is_some_and(|(local, domain)| local.len() <= 64 && !domain.contains("..") && spike_v2_read::scalar::valid_email(email))
-        && !email.chars().any(|c| c.is_whitespace() || c.is_control())
+    if email.len() < 3 || email.len() > 255 {
+        return false;
+    }
+    let Some((local, domain)) = email.split_once('@') else { return false };
+    let local_ok = !local.is_empty()
+        && local.len() <= 64
+        && !local.starts_with('.')
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local.bytes().all(|b| b.is_ascii_alphanumeric() || b"._%+-".contains(&b));
+    let labels: Vec<&str> = domain.split('.').collect();
+    let label_ok = |label: &&str| {
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
+    local_ok
+        && labels.len() >= 2
+        && labels.iter().all(label_ok)
+        && labels.last().is_some_and(|tld| tld.len() >= 2 && !tld.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// How accounts become actors: the provider writes exactly the columns `accounts.actor_fields` names, or only an id for a managed actor.
@@ -317,6 +345,9 @@ pub(crate) async fn create_account(
     name: Option<&str>,
     password_hash: &str,
 ) -> Result<String, CreateFail> {
+    // The deployment identity contract, shared like `aip service principal bind` takes it: a migration that changes how actors are
+    // stored waits for in-flight signups and signups wait for it.
+    tx.execute("SELECT pg_advisory_xact_lock_shared(1095323725, hashtext($1))", &[&actor.schema]).await.map_err(|_| CreateFail::Database)?;
     let subject = store.create_account(tx, email, password_hash).await.map_err(|failure| match failure {
         pg_auth::Error::Duplicate => CreateFail::Duplicate,
         _ => CreateFail::Database,
@@ -356,6 +387,11 @@ pub(crate) struct AccountsRuntime {
     lockout: (i32, i64),
     hashing: tokio::sync::Semaphore,
     decoy_hash: String,
+    /// `kid` of `signing_key_file`: the mark of a token this provider issued. Decided after the signature is verified.
+    own_kid: String,
+    limits: AuthLimits,
+    mail_tasks: Arc<tokio::sync::Semaphore>,
+    me: Weak<AccountsRuntime>,
 }
 
 pub(crate) struct Built {
@@ -411,8 +447,13 @@ pub(crate) async fn build(inputs: Inputs<'_>, verifier: AuthenticatorImpl) -> Re
     let checked = config.check().map_err(|reason| error("ACCOUNTS_CONFIG", reason))?;
     let actor = ActorSetup::build(config, inputs.facts, inputs.schema, inputs.id_wire)?;
     let infra = aip_execution::infrastructure_schema(inputs.schema).map_err(|_| error("ACCOUNTS_CONFIG", "schema 이름 오류"))?;
-    let store = PgAuthStore::new(infra.clone(), checked.policy, config.mail.as_ref().map_or(5, |mail| mail.max_attempts))
+    let mut store = PgAuthStore::new(infra.clone(), checked.policy, config.mail.as_ref().map_or(5, |mail| mail.max_attempts))
         .map_err(|_| error("ACCOUNTS_CONFIG", "세션 정책이 올바르지 않음"))?;
+    if let Some(mail) = &config.mail {
+        store = store
+            .with_recovery_limit(mail.recovery_max_failures, mail.recovery_window_secs)
+            .map_err(|_| error("ACCOUNTS_CONFIG", "accounts.mail의 복구 실패 한도가 올바르지 않음"))?;
+    }
     let pem = std::fs::read(&config.signing_key_file).map_err(|_| error("ACCOUNTS_CONFIG", "signing_key_file을 읽을 수 없음"))?;
     let issuer = LocalIssuer::from_pem(&pem, &config.kid, inputs.issuer, inputs.audience, config.session.access_ttl_secs)
         .map_err(|_| error("ACCOUNTS_CONFIG", "서명 키·kid·access_ttl_secs가 올바르지 않음"))?;
@@ -444,7 +485,11 @@ pub(crate) async fn build(inputs: Inputs<'_>, verifier: AuthenticatorImpl) -> Re
         .map_err(|_| error("ACCOUNTS_CONFIG", "해시 초기화 실패"))?
         .map_err(|_| error("ACCOUNTS_CONFIG", "해시 초기화 실패"))?;
     let cookie = &config.session.cookie;
-    let runtime = Arc::new(AccountsRuntime {
+    let runtime = Arc::new_cyclic(|me| AccountsRuntime {
+        me: me.clone(),
+        own_kid: config.kid.clone(),
+        limits: AuthLimits::new(config.rate_limit.global_per_minute, config.rate_limit.per_email_per_minute),
+        mail_tasks: Arc::new(tokio::sync::Semaphore::new(MAX_MAIL_TASKS)),
         verifier,
         store,
         actor,
@@ -543,6 +588,56 @@ impl AccountsRuntime {
         valid_email(email).then(|| email.to_owned()).ok_or(bad("email_invalid"))
     }
 
+    /// The credential routes are not behind the service's own rate limit, so the provider keeps its own. `email` is the address the
+    /// request concerns, when it names one.
+    fn throttle_heavy(&self, email: Option<&str>) -> Outcome<()> {
+        let limited = || Fail::Status(429, "WIRE.RATE_LIMITED", "rate_limited");
+        if !self.limits.allow_heavy() || email.is_some_and(|email| !self.limits.allow_email(&email.to_lowercase())) {
+            return Err(limited());
+        }
+        Ok(())
+    }
+
+    fn throttle_light(&self) -> Outcome<()> {
+        self.limits.allow_light().then_some(()).ok_or(Fail::Status(429, "WIRE.RATE_LIMITED", "rate_limited"))
+    }
+
+    /// Now and then, after the answer is decided, clears what ended long ago. Never on the request's path and never an error.
+    fn maybe_purge(&self) {
+        if !uuid::Uuid::new_v4().as_u128().is_multiple_of(PURGE_ODDS) {
+            return;
+        }
+        let Some(me) = self.me.upgrade() else { return };
+        tokio::spawn(async move {
+            if let Ok(conn) = me.conn().await {
+                let _ = tokio::time::timeout(DB_TIMEOUT, me.store.purge(&*conn, PURGE_GRACE_SECS, PURGE_BATCH)).await;
+                let _ = conn.release().await;
+            }
+        });
+    }
+
+    /// A revocation raises the principal's `min_iat` to the next second. Returns once that second has come, so the first token issued
+    /// after the answer is not below the floor.
+    async fn wait_for_floor(&self, subject: &str) {
+        let Ok(conn) = self.conn().await else { return };
+        let wait: Option<i64> = conn
+            .query_opt(
+                &format!(
+                    "SELECT min_iat - floor(extract(epoch FROM clock_timestamp()))::bigint FROM {}.aip_principals WHERE issuer = $1 AND subject = $2",
+                    self.schema
+                ),
+                &[&self.issuer_name, &subject],
+            )
+            .await
+            .ok()
+            .flatten()
+            .and_then(|row| row.try_get(0).ok());
+        let _ = conn.release().await;
+        if let Some(wait) = wait.filter(|wait| (0..=2).contains(wait)) {
+            tokio::time::sleep(Duration::from_millis(u64::try_from(wait).unwrap_or(0) * 1000 + 100)).await;
+        }
+    }
+
     fn only_keys(body: &Value, allowed: &[&str]) -> Outcome<()> {
         match body.as_object() {
             Some(object) if object.keys().all(|key| allowed.contains(&key.as_str())) => Ok(()),
@@ -588,6 +683,7 @@ impl AccountsRuntime {
         }
         Self::only_keys(body, &["email"])?;
         let email = self.email(body)?;
+        self.throttle_light()?;
         let conn = self.conn().await?;
         let duplicate = self.store.email_taken(&*conn, &email).await.map_err(db)?;
         let _ = conn.release().await;
@@ -615,6 +711,7 @@ impl AccountsRuntime {
         } else {
             None
         };
+        self.throttle_heavy(Some(&email))?;
         let hash = self.hash(password).await?;
         let mut conn = self.conn().await?;
         let tx = Self::begin(&mut conn).await?;
@@ -639,23 +736,29 @@ impl AccountsRuntime {
         if password.is_empty() || password.chars().count() > self.password.1 {
             return Err(invalid_credentials());
         }
-        let mut conn = self.conn().await?;
+        self.throttle_heavy(Some(&email))?;
+        self.maybe_purge();
+        // The pooled connection is given back before any hashing: a request that waits for a hashing slot must not hold one of the
+        // database's.
+        let conn = self.conn().await?;
         let account = self.store.account_by_email(&*conn, &email).await.map_err(db)?;
+        let _ = conn.release().await;
         let Some(account) = account.filter(|account| !account.disabled && !account.locked) else {
             // Same work as a wrong password, so the answer's timing does not tell which emails exist (or are locked).
-            let _ = conn.release().await;
             let _ = self.verify(&self.decoy_hash, password).await?;
             return Err(invalid_credentials());
         };
         let (verified, weaker) = self.verify(&account.password_hash, password).await?;
         if !verified {
+            let conn = self.conn().await?;
             self.store.record_login_failure(&*conn, &account.id, self.lockout.0, self.lockout.1).await.map_err(db)?;
             let _ = conn.release().await;
             return Err(invalid_credentials());
         }
         // A hash made with weaker parameters than today's is replaced after the proof of the password. The new hash is made before the
-        // transaction opens, so the account row is not locked while it is computed.
-        let upgraded = if weaker { Some(self.hash(password).await?) } else { None };
+        // transaction opens, so the account row is not locked while it is computed. It is an improvement, not a condition of the login.
+        let upgraded = if weaker { self.hash(password).await.ok() } else { None };
+        let mut conn = self.conn().await?;
         let tx = Self::begin(&mut conn).await?;
         // The account or its password may have changed while hashing: the proof is bound to the exact locked row.
         let current = self.store.account_locked(&tx, &account.id).await.map_err(db)?;
@@ -679,6 +782,8 @@ impl AccountsRuntime {
     async fn reissue(&self, cookie: Option<&str>) -> Outcome<AuthReply> {
         let denied =
             |reason: &'static str| AuthReply { set_cookie: Some(self.clear_cookie()), ..AuthReply::fail(401, "WIRE.UNAUTHENTICATED", reason) };
+        self.throttle_light()?;
+        self.maybe_purge();
         let Some(presented) = refresh_cookie(&self.cookie, cookie) else { return Ok(denied("refresh_token_missing")) };
         let mut conn = self.conn().await?;
         let tx = Self::begin(&mut conn).await?;
@@ -732,6 +837,7 @@ impl AccountsRuntime {
     }
 
     async fn logout(&self, cookie: Option<&str>) -> Outcome<AuthReply> {
+        self.throttle_light()?;
         if let Some(presented) = refresh_cookie(&self.cookie, cookie) {
             let conn = self.conn().await?;
             self.store.revoke_by_token(&*conn, &presented, "logout").await.map_err(db)?;
@@ -763,12 +869,11 @@ impl AccountsRuntime {
             return Err(Fail::Status(401, "WIRE.UNAUTHENTICATED", "token_invalid"));
         }
         let grant = session.durable.as_ref().ok_or_else(denied)?;
-        if grant.issuer != self.issuer_name
-            || grant.actor_id != session.actor_id
-            || !self.store.is_active_locked(tx, family, &grant.subject).await.map_err(db)?
-        {
+        if grant.issuer != self.issuer_name || grant.actor_id != session.actor_id {
             return Err(denied());
         }
+        // The account row first, then the session rows: the order every other writer of the account uses (a password change locks the
+        // account and then ends the other sessions), so two requests of one account cannot wait on each other.
         let account = self
             .store
             .account_locked(tx, &grant.subject)
@@ -776,6 +881,9 @@ impl AccountsRuntime {
             .map_err(db)?
             .filter(|account| !account.disabled && account.id == grant.subject)
             .ok_or_else(denied)?;
+        if !self.store.is_active_locked(tx, family, &grant.subject).await.map_err(db)? {
+            return Err(denied());
+        }
         let state = self.principal_state(tx, &grant.subject).await?;
         if !state.is_some_and(|(actor, floor)| grant.matches_binding(actor, true, floor)) {
             return Err(denied());
@@ -783,13 +891,18 @@ impl AccountsRuntime {
         Ok(account)
     }
 
-    /// A six-digit code from 128 random bits; the reduction modulo a million bends nothing measurable.
-    fn new_code() -> String {
-        format!("{:06}", uuid::Uuid::new_v4().as_u128() % 1_000_000)
+    /// A numeric code from 128 random bits; the reduction modulo 10^6 or 10^8 bends nothing measurable. A code asked for without a
+    /// session (recovery) has eight digits, one asked for with a session six (the length the MySQL adapter uses).
+    fn new_code(digits: usize) -> String {
+        if digits >= 8 {
+            format!("{:08}", uuid::Uuid::new_v4().as_u128() % 100_000_000)
+        } else {
+            format!("{:06}", uuid::Uuid::new_v4().as_u128() % 1_000_000)
+        }
     }
 
     fn code_of(body: &Value) -> Outcome<&str> {
-        body["code"].as_str().filter(|code| code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit())).ok_or(bad("code_invalid"))
+        body["code"].as_str().filter(|code| matches!(code.len(), 6 | 8) && code.bytes().all(|b| b.is_ascii_digit())).ok_or(bad("code_invalid"))
     }
 
     /// Reply for a spent challenge. A wrong or missing secret is a 400; too many wrong ones lock until a new issue.
@@ -802,8 +915,8 @@ impl AccountsRuntime {
     }
 
     /// Issues a code for the subject and sends it. The provider call holds no database lock or pool slot.
-    async fn deliver_code(&self, mail: &Mail, subject: &str, email: &str, template: &str) -> Outcome<()> {
-        let code = Self::new_code();
+    async fn deliver_code(&self, mail: &Mail, subject: &str, email: &str, template: &str, digits: usize) -> Outcome<()> {
+        let code = Self::new_code(digits);
         let mut conn = self.conn().await?;
         let tx = Self::begin(&mut conn).await?;
         self.store.issue_challenge(&tx, subject, Purpose::EmailCode, &code, i64::from(mail.code_ttl)).await.map_err(db)?;
@@ -821,6 +934,29 @@ impl AccountsRuntime {
         Ok(())
     }
 
+    /// The work of a recovery request, after its answer has gone out: nothing here can change what the caller is told, so neither the
+    /// time it takes nor a mail failure says whether the address has an account. A failure is logged without the address.
+    async fn recovery_mail(&self, mail: &Mail, email: &str) {
+        let delivered = async {
+            let conn = self.conn().await?;
+            let account = self.store.account_by_email(&*conn, email).await.map_err(db)?.filter(|account| !account.disabled);
+            let recent = match &account {
+                Some(account) => {
+                    self.store.challenge_recent(&*conn, &account.id, Purpose::EmailCode, i64::from(mail.resend_interval)).await.map_err(db)?
+                }
+                None => false,
+            };
+            let _ = conn.release().await;
+            match account.filter(|_| !recent) {
+                Some(account) => self.deliver_code(mail, &account.id, &account.email, "password-reset", 8).await,
+                None => Ok(()),
+            }
+        };
+        if delivered.await.is_err() {
+            eprintln!("accounts: a recovery code could not be delivered");
+        }
+    }
+
     /// With a session: a code to the account's own address (email confirmation, or the first step of a password change), answered 429 when
     /// the previous one is newer than `resend_interval_secs`. Without one: `{email}` asks for a recovery code. Every recovery answer is the
     /// same 200, whether or not the address has an account, is disabled, or was throttled, so the route is no oracle.
@@ -830,22 +966,21 @@ impl AccountsRuntime {
         let Some(_) = bearer else {
             Self::only_keys(body, &["email"])?;
             let email = self.email(body)?;
-            let conn = self.conn().await?;
-            let account = self.store.account_by_email(&*conn, &email).await.map_err(db)?.filter(|account| !account.disabled);
-            let recent = match &account {
-                Some(account) => {
-                    self.store.challenge_recent(&*conn, &account.id, Purpose::EmailCode, i64::from(mail.resend_interval)).await.map_err(db)?
-                }
-                None => false,
-            };
-            let _ = conn.release().await;
-            if let Some(account) = account.filter(|_| !recent) {
-                self.deliver_code(mail, &account.id, &account.email, "password-reset").await?;
+            self.throttle_heavy(Some(&email))?;
+            // The answer is the same whatever the address is; everything that depends on it happens afterwards.
+            if let (Some(me), Ok(permit)) = (self.me.upgrade(), self.mail_tasks.clone().try_acquire_owned()) {
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    if let Some(mail) = me.mail.as_ref() {
+                        me.recovery_mail(mail, &email).await;
+                    }
+                });
             }
             return Ok(sent());
         };
         let (session, family) = self.caller(bearer).await?;
         Self::only_keys(body, &[])?;
+        self.throttle_heavy(None)?;
         let mut conn = self.conn().await?;
         let tx = Self::begin(&mut conn).await?;
         let account = self.lock_caller(&tx, &session, &family).await?;
@@ -854,7 +989,7 @@ impl AccountsRuntime {
         }
         Self::commit(tx).await?;
         let _ = conn.release().await;
-        self.deliver_code(mail, &account.id, &account.email, "email-verification").await?;
+        self.deliver_code(mail, &account.id, &account.email, "email-verification", 6).await?;
         Ok(sent())
     }
 
@@ -863,6 +998,7 @@ impl AccountsRuntime {
         let (session, family) = self.caller(bearer).await?;
         Self::only_keys(body, &["code"])?;
         let code = Self::code_of(body)?;
+        self.throttle_heavy(None)?;
         let mut conn = self.conn().await?;
         let tx = Self::begin(&mut conn).await?;
         let account = self.lock_caller(&tx, &session, &family).await?;
@@ -908,20 +1044,25 @@ impl AccountsRuntime {
             let email = self.email(body)?;
             let code = Self::code_of(body)?;
             let invalid = || Fail::Status(400, "WIRE.BAD_VALUE", "verification_invalid");
+            self.throttle_heavy(Some(&email))?;
             let mut conn = self.conn().await?;
-            let account = self.store.account_by_email(&*conn, &email).await.map_err(db)?.filter(|account| !account.disabled).ok_or_else(invalid)?;
+            let account = self.store.account_by_email(&*conn, &email).await.map_err(db)?.filter(|account| !account.disabled);
+            // An address without an account goes through the same transaction and the same kind of lookup as one with an account.
             let tx = Self::begin(&mut conn).await?;
-            let verdict = self.store.redeem(&tx, &account.id, Purpose::EmailCode, code).await.map_err(db)?;
-            if verdict == Verdict::Accepted {
-                self.store.issue_challenge(&tx, &account.id, Purpose::ResetToken, &token, i64::from(mail.reset_ttl)).await.map_err(db)?;
+            let subject = account.as_ref().map_or(NO_SUBJECT, |account| account.id.as_str());
+            let verdict = self.store.redeem(&tx, subject, Purpose::EmailCode, code).await.map_err(db)?;
+            let accepted = verdict == Verdict::Accepted && account.is_some();
+            if accepted {
+                self.store.issue_challenge(&tx, subject, Purpose::ResetToken, &token, i64::from(mail.reset_ttl)).await.map_err(db)?;
             }
             Self::commit(tx).await?;
             let _ = conn.release().await;
-            return if verdict == Verdict::Accepted { Ok(reset(token)) } else { Err(invalid()) };
+            return if accepted { Ok(reset(token)) } else { Err(invalid()) };
         };
         let (session, family) = self.caller(bearer).await?;
         Self::only_keys(body, &["code"])?;
         let code = Self::code_of(body)?;
+        self.throttle_heavy(None)?;
         let mut conn = self.conn().await?;
         let tx = Self::begin(&mut conn).await?;
         let account = self.lock_caller(&tx, &session, &family).await?;
@@ -960,69 +1101,109 @@ impl AccountsRuntime {
             let (token, password) = parts(&["email", "reset_token", "new_password"])?;
             let email = self.email(body)?;
             let invalid = || Fail::Status(400, "WIRE.BAD_VALUE", "reset_token_invalid");
+            self.throttle_heavy(Some(&email))?;
+            let conn = self.conn().await?;
+            let account = self.store.account_by_email(&*conn, &email).await.map_err(db)?.filter(|account| !account.disabled);
+            // Only a request whose token looks right is worth a hash: anyone can send this route a wrong token for any address.
+            let plausible = match &account {
+                Some(account) => self.store.peek_challenge(&*conn, &account.id, Purpose::ResetToken, &token).await.map_err(db)?,
+                None => false,
+            };
+            let _ = conn.release().await;
             // Hashed before the transaction opens, so the challenge row is not locked while the hash is made.
-            let hash = self.hash(&password).await?;
+            let hash = if plausible { Some(self.hash(&password).await?) } else { None };
             let mut conn = self.conn().await?;
-            let account = self.store.account_by_email(&*conn, &email).await.map_err(db)?.filter(|account| !account.disabled).ok_or_else(invalid)?;
             let tx = Self::begin(&mut conn).await?;
-            let locked = self.store.account_locked(&tx, &account.id).await.map_err(db)?.filter(|account| !account.disabled).ok_or_else(invalid)?;
-            let verdict = self.store.redeem(&tx, &locked.id, Purpose::ResetToken, &token).await.map_err(db)?;
-            if verdict == Verdict::Accepted {
-                self.store.replace_password(&tx, &locked.id, &hash).await.map_err(db)?;
-                self.store.revoke_subject(&tx, &locked.id, "password_reset").await.map_err(db)?;
-                self.store.clear_challenges(&tx, &locked.id).await.map_err(db)?;
-                tx.execute(
-                    &format!(
-                        "UPDATE {}.aip_principals SET min_iat = GREATEST(min_iat, floor(extract(epoch FROM clock_timestamp()))::bigint) WHERE issuer = $1 AND subject = $2",
-                        self.schema
-                    ),
-                    &[&self.issuer_name, &locked.id],
-                )
-                .await
-                .map_err(db)?;
-            }
+            let locked = match &account {
+                Some(account) => self.store.account_locked(&tx, &account.id).await.map_err(db)?.filter(|account| !account.disabled),
+                None => None,
+            };
+            let subject = locked.as_ref().map_or(NO_SUBJECT, |account| account.id.as_str());
+            let verdict = self.store.redeem(&tx, subject, Purpose::ResetToken, &token).await.map_err(db)?;
+            let (true, Some(locked), Some(hash)) = (verdict == Verdict::Accepted, &locked, &hash) else {
+                // A wrong token is counted and must commit. A right one that arrived after the look above has no hash: the
+                // transaction ends without it, so the token is not spent for nothing.
+                if verdict == Verdict::Accepted {
+                    return Err(invalid());
+                }
+                Self::commit(tx).await?;
+                let _ = conn.release().await;
+                return Err(invalid());
+            };
+            self.store.replace_password(&tx, &locked.id, hash).await.map_err(db)?;
+            self.store.revoke_subject(&tx, &locked.id, "password_reset").await.map_err(db)?;
+            self.store.clear_challenges(&tx, &locked.id).await.map_err(db)?;
+            // The same floor `aip service accounts disable` and `principal revoke` set: the next second, so nothing issued before
+            // the reset (API keys included) is accepted.
+            tx.execute(
+                &format!(
+                    "UPDATE {}.aip_principals SET min_iat = GREATEST(min_iat, floor(extract(epoch FROM clock_timestamp()))::bigint + 1) WHERE issuer = $1 AND subject = $2",
+                    self.schema
+                ),
+                &[&self.issuer_name, &locked.id],
+            )
+            .await
+            .map_err(db)?;
             Self::commit(tx).await?;
             let _ = conn.release().await;
-            return match Self::judged(&verdict) {
-                None => Ok(changed()),
-                Some(_) => Err(invalid()),
-            };
+            self.wait_for_floor(&locked.id).await;
+            return Ok(changed());
         };
         let (session, family) = self.caller(bearer).await?;
         let (token, password) = parts(&["reset_token", "new_password"])?;
-        let hash = self.hash(&password).await?;
+        self.throttle_heavy(None)?;
+        let subject =
+            session.durable.as_ref().map(|grant| grant.subject.clone()).ok_or(Fail::Status(401, "WIRE.UNAUTHENTICATED", "token_invalid"))?;
+        let conn = self.conn().await?;
+        let plausible = self.store.peek_challenge(&*conn, &subject, Purpose::ResetToken, &token).await.map_err(db)?;
+        let _ = conn.release().await;
+        let hash = if plausible { Some(self.hash(&password).await?) } else { None };
         let mut conn = self.conn().await?;
         let tx = Self::begin(&mut conn).await?;
         let account = self.lock_caller(&tx, &session, &family).await?;
         let verdict = self.store.redeem(&tx, &account.id, Purpose::ResetToken, &token).await.map_err(db)?;
-        if verdict == Verdict::Accepted {
-            self.store.replace_password(&tx, &account.id, &hash).await.map_err(db)?;
-            // Whoever else was logged in with the old password is logged out; the session that changed it stays.
-            self.store.revoke_others(&tx, &account.id, &family, "password_changed").await.map_err(db)?;
-            self.store.clear_challenges(&tx, &account.id).await.map_err(db)?;
-        }
+        let (true, Some(hash)) = (verdict == Verdict::Accepted, &hash) else {
+            if verdict == Verdict::Accepted {
+                return Err(reset_failed(Fail::Status(400, "WIRE.BAD_VALUE", "verification_invalid")));
+            }
+            Self::commit(tx).await?;
+            let _ = conn.release().await;
+            return Err(match Self::judged(&verdict) {
+                Some(fail) => reset_failed(fail),
+                None => Fail::Status(400, "WIRE.BAD_VALUE", "reset_token_invalid"),
+            });
+        };
+        self.store.replace_password(&tx, &account.id, hash).await.map_err(db)?;
+        // Whoever else was logged in with the old password is logged out; the session that changed it stays.
+        self.store.revoke_others(&tx, &account.id, &family, "password_changed").await.map_err(db)?;
+        self.store.clear_challenges(&tx, &account.id).await.map_err(db)?;
         Self::commit(tx).await?;
         let _ = conn.release().await;
-        match Self::judged(&verdict) {
-            Some(fail) => Err(reset_failed(fail)),
-            None => Ok(changed()),
-        }
+        Ok(changed())
     }
 
     // ---- verification of a bearer ---------------------------------------------------------------------------------------------
 
-    /// The session of a bearer and the login family it carries. A JWT goes through the unchanged authenticator; a token this provider
-    /// signed (it carries `sid`) is additionally honoured only while its login session lives; an API key resolves to its bound principal.
+    /// The session of a bearer and the login family it carries. An API key resolves to its bound principal. Any other bearer is a JWT
+    /// that went through the unchanged authenticator; whether it is this provider's is decided by the `kid` of its (verified) header,
+    /// never by a claim an identity provider may also send: a token signed with `accounts.kid` must carry a live login session, and a
+    /// token of any other key, `sid` claim or not, is an external token and takes the external path as before.
     async fn verified(&self, token: &str, shared_pool: bool) -> Result<(Session, Option<String>), TransportError> {
         if let Some((key_id, secret)) = pg_auth::parse_api_key(token) {
             if !self.api_keys_enabled {
-                return Err(TransportError::Malformed);
+                // The same refusal as a key that does not exist, so a deployment without keys does not look different.
+                return Err(TransportError::Rejected("auth.api_key_invalid"));
             }
             return self.verify_api_key(key_id, secret, shared_pool).await.map(|session| (session, None));
         }
         let claims = self.verifier.verify_token(token).await.map_err(aip_auth::AuthError::into_transport)?;
+        let own = self.is_own_kid(token);
+        let sid = claims.claims.get("sid").and_then(Value::as_str);
+        if own && sid.is_none() {
+            return Err(TransportError::Rejected("auth.session_ended"));
+        }
         let session = self.verifier.session_for_verified_claims(&claims, shared_pool).await.map_err(aip_auth::AuthError::into_transport)?;
-        let Some(sid) = claims.claims.get("sid").and_then(Value::as_str) else { return Ok((session, None)) };
+        let (true, Some(sid)) = (own, sid) else { return Ok((session, None)) };
         let lookup = self.verifier.lookup(shared_pool).await.map_err(aip_auth::AuthError::into_transport)?;
         let live = tokio::time::timeout(DB_TIMEOUT, self.store.is_active(lookup.client(), sid, &claims.subject)).await;
         lookup.finish().await;
@@ -1031,6 +1212,11 @@ impl AccountsRuntime {
             Ok(Ok(false)) => Err(TransportError::Rejected("auth.session_ended")),
             _ => Err(TransportError::Unavailable),
         }
+    }
+
+    /// Whether the header of an already verified token names the provider's own signing key.
+    fn is_own_kid(&self, token: &str) -> bool {
+        token_kid(token).is_some_and(|kid| kid == self.own_kid)
     }
 
     async fn verify_api_key(&self, key_id: &str, secret: &str, shared_pool: bool) -> Result<Session, TransportError> {
@@ -1133,10 +1319,16 @@ impl Authenticator for AccountsAuthenticator {
 }
 
 impl AccountsRuntime {
-    /// Whether a token carries this provider's `sid` claim. Only called to route, never to trust: the token is verified afterwards.
+    /// Whether a token verifies and was signed with the provider's own key. Only called to route, never to trust.
     async fn is_own_token(&self, token: &str) -> bool {
-        self.verifier.verify_token(token).await.is_ok_and(|claims| claims.claims.contains_key("sid"))
+        self.verifier.verify_token(token).await.is_ok() && self.is_own_kid(token)
     }
+}
+
+/// The `kid` of a JWT header. Read only from a token whose signature has been verified, which is what selected that key.
+fn token_kid(token: &str) -> Option<String> {
+    let header = URL_SAFE_NO_PAD.decode(token.split('.').next()?).ok()?;
+    serde_json::from_slice::<Value>(&header).ok()?.get("kid")?.as_str().map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -1175,9 +1367,55 @@ mod tests {
     #[test]
     fn addresses_are_read_conservatively() {
         assert!(valid_email("a@b.co"));
-        for bad in ["", "a", "a@b", "@b.co", "a@@b.co", "a b@c.co", "a@b..co", "a@.co", "a@b.co.", &format!("{}@b.co", "x".repeat(65))] {
+        assert!(valid_email("first.last+tag@sub-domain.example.co.kr") && valid_email("xn--a@xn--p1ai.xn--p1ai"));
+        for bad in [
+            "",
+            "a",
+            "a@b",
+            "a@b.c",
+            "a@b.123",
+            "@b.co",
+            "a@@b.co",
+            "a b@c.co",
+            "a@b..co",
+            "a@.co",
+            "a@b.co.",
+            ".a@b.co",
+            "a.@b.co",
+            "a..b@b.co",
+            "a<b@c.co",
+            "a,b@c.co",
+            "a;b@c.co",
+            "a\"b@c.co",
+            "a(b)@c.co",
+            "a'b@c.co",
+            "é@b.co",
+            "a@é.co",
+            "a@b_c.co",
+            "a@-b.co",
+            "a@b-.co",
+            &format!("{}@b.co", "x".repeat(65)),
+            &format!("a@{}.co", "x".repeat(64)),
+        ] {
             assert!(!valid_email(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_signing_key_of_a_token_is_read_from_its_header_only() {
+        let header = |json: &str| format!("{}.e30.sig", URL_SAFE_NO_PAD.encode(json));
+        assert_eq!(token_kid(&header(r#"{"alg":"RS256","kid":"acct"}"#)).as_deref(), Some("acct"));
+        assert_eq!(token_kid(&header(r#"{"alg":"RS256"}"#)), None);
+        assert_eq!(token_kid(&header(r#"{"kid":7}"#)), None);
+        assert_eq!(token_kid("not-a-token"), None);
+        assert_eq!(token_kid(""), None);
+    }
+
+    #[test]
+    fn codes_have_the_requested_length() {
+        assert!((0..50).all(|_| AccountsRuntime::new_code(6).len() == 6 && AccountsRuntime::new_code(8).len() == 8));
+        assert!(AccountsRuntime::code_of(&json!({"code": "123456"})).is_ok() && AccountsRuntime::code_of(&json!({"code": "12345678"})).is_ok());
+        assert!(AccountsRuntime::code_of(&json!({"code": "1234567"})).is_err() && AccountsRuntime::code_of(&json!({"code": "12345a"})).is_err());
     }
 
     #[test]
