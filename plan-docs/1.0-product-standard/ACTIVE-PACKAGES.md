@@ -131,4 +131,8 @@ Separate from the packages above. Rows are claims on scope; check recent main be
 | CL-WP6 workflow step `when` | BIZ-01, FLOW-01 | eddefb83 | new branch_step.rs, aip-execution/src/workflow_when.rs | INTEGRATED 91b0afdd (workflow 38, native when_tests 3/3, v1-fixture full green; MySQL live NOT_RUN) |
 | CL-AUTH-SESSION opt-in server-session cookie mode | AUTH-02 | 98a7c2b1 | pg_accounts*, accounts_config, SDK accounts | INTEGRATED (review fixes in; pg_accounts_http 23, spike-v6 lib 258, real SDK service tests green; MySQL has no cookie mode; cross-origin SSE/static mounts unsupported in cookie mode) |
 | CL-WP7 cross-path reuse matrix (no new syntax) | DEFAULT-01/02, BIZ-01/03 evidence | bcdf1c96 | new crates/aip-cli/tests/cross_path_matrix*, evidence file | IN_PROGRESS |
+| CL-JOBNET JOB-02/BIZ-02 regression nets (J0, B0; no new contract) | JOB-02, BIZ-02 | dfe616f4 | tests + evidence only | IN_PROGRESS |
+| CL-AUTHNET AUTH-05 A0 equivalence + issuer-collision characterization | AUTH-05, AUTH-01 | dfe616f4 | tests + evidence; minimal fail-closed fix only if impersonation found | IN_PROGRESS |
+| CL-BIZ2 bulk `report: "all"` + workflow collect `step.failures` (D-4 A) | BIZ-02 | ab294f49 | write path, workflow, SDKs | IN_PROGRESS |
+| CL-SAGA design (D-5/D-6 A) | FLOW-02 | ab294f49 | read-only design first | IN_PROGRESS |
 | CL-WP5-FOLLOWUP effect `when` docs (MySQL caveat, pre/post state), bulk/NULL guard tests | BIZ-01 | 7d9eb574 | syntax_card, pg_effect_guard_http | INTEGRATED a5831601 (pg_effect_guard_http 5, v1-fixture full green, mysql_write unit 18; MySQL preflight gate deferred: would need a new public code and startup refusal) |
