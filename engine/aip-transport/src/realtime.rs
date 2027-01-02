@@ -1130,4 +1130,134 @@ mod lifecycle_tests {
         tokio::time::timeout(Duration::from_secs(1), server).await.unwrap().unwrap().unwrap();
         assert!(dropped.load(Ordering::SeqCst));
     }
+    // Independent existing SDK frame maximum; the test does not derive its
+    // acceptance boundary from the server buffer under test.
+    const EXISTING_CLIENT_FRAME_BYTES: usize = 256 * 1024;
+
+    /// Real duplex protocol, not a mocked send function. The normal server
+    /// configuration must carry already-legal wire frames with a 4 KiB peer.
+    async fn configured_ws<F>(
+        options: RealTimeOptions,
+        poll: F,
+    ) -> (WebSocketStream<tokio::io::DuplexStream>, tokio::task::JoinHandle<Result<(), WsError>>)
+    where
+        F: FnMut(&Subscription, &str, &str) -> PollFuture + Send + 'static,
+    {
+        let (client_io, server_io) = tokio::io::duplex(4096);
+        let server = tokio::spawn(async move {
+            let (_changes, changes) = tokio::sync::watch::channel(0);
+            serve_ws(
+                server_io, &options, changes, Some("header-fixture".into()), None,
+                |_: &str, _: Option<&str>| -> AuthFuture { panic!("header fixture must not authenticate a browser frame") },
+                poll,
+            ).await
+        });
+        (WebSocketStream::from_raw_socket(client_io, Role::Client, None).await, server)
+    }
+
+    async fn protocol_json(client: &mut WebSocketStream<tokio::io::DuplexStream>) -> Value {
+        let message = tokio::time::timeout(Duration::from_secs(2), client.next()).await.unwrap().unwrap().unwrap();
+        match message {
+            Message::Text(text) => serde_json::from_str(text.as_str()).unwrap(),
+            other => panic!("expected complete text frame, got {other:?}"),
+        }
+    }
+
+    async fn protocol_close(
+        client: &mut WebSocketStream<tokio::io::DuplexStream>,
+        server: tokio::task::JoinHandle<Result<(), WsError>>,
+    ) {
+        client.send(Message::Close(None)).await.unwrap();
+        let closed = tokio::time::timeout(Duration::from_secs(2), client.next()).await.unwrap();
+        assert!(matches!(closed, Some(Ok(Message::Close(_)))), "{closed:?}");
+        tokio::time::timeout(Duration::from_secs(2), server).await.unwrap().unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn configured_websocket_delivers_maximum_event_and_resumes_after_its_cursor() {
+        use aip_execution::events::{Event, Page, MAX_PAYLOAD_BYTES};
+        let payload = json!("x".repeat(MAX_PAYLOAD_BYTES - 2));
+        assert_eq!(payload.to_string().len(), MAX_PAYLOAD_BYTES);
+        for (start, next, expected) in [("0", "1", payload), ("1", "2", json!({"replayed":true}))] {
+            let expected_frame = json!({"type":"event","cursor":next,"payload":expected});
+            if start == "0" {
+                assert!(expected_frame.to_string().len() > MAX_PAYLOAD_BYTES, "the legal payload needs envelope space");
+            }
+            let (mut client, server) = configured_ws(RealTimeOptions { max_lifetime: Duration::from_secs(5), ..Default::default() }, {
+                let expected = expected.clone();
+                move |sub: &Subscription, after: &str, _: &str| -> PollFuture {
+                    assert_eq!(sub.stream.as_deref(), Some("notifications"));
+                    let page = if after == start {
+                        Page { events: vec![Event { cursor: next.into(), idempotency_key: format!("event-{next}"), payload: expected.clone() }], next_cursor: next.into() }
+                    } else {
+                        assert_eq!(after, next, "no silent or skipped cursor");
+                        Page { events: vec![], next_cursor: next.into() }
+                    };
+                    let batch = decode_event_batch(&page.wire_success(), after);
+                    Box::pin(async move { batch })
+                }
+            }).await;
+            client.send(Message::Text(json!({"stream":"notifications","after":start,"contractFingerprint":"a".repeat(64)}).to_string().into())).await.unwrap();
+            let actual = protocol_json(&mut client).await;
+            assert_eq!(actual, expected_frame);
+            protocol_close(&mut client, server).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn configured_websocket_delivers_query_snapshot_at_existing_client_frame_bound() {
+        let empty = json!({"type":"event","cursor":"a".repeat(64),"payload":{"type":"snapshot","rows":[{"label":""}]}});
+        let rows = json!([{"label":"q".repeat(EXISTING_CLIENT_FRAME_BYTES - empty.to_string().len())}]);
+        let digest = spike_v1_fixture::digest(&rows);
+        let payload = json!({"type":"snapshot","rows":rows});
+        let frame = json!({"type":"event","cursor":digest,"payload":payload});
+        assert_eq!(frame.to_string().len(), EXISTING_CLIENT_FRAME_BYTES);
+        let (mut client, server) = configured_ws(RealTimeOptions { max_lifetime: Duration::from_secs(5), ..Default::default() }, {
+            let (digest, payload) = (digest.clone(), payload.clone());
+            move |sub: &Subscription, after: &str, _: &str| -> PollFuture {
+                assert_eq!(sub.query.as_ref(), Some(&json!({"read":"Note"})));
+                let batch = if after == QUERY_START {
+                    EventBatch { events: vec![RealtimeEvent { cursor: digest.clone(), payload: payload.clone() }], cursor: digest.clone() }
+                } else {
+                    assert_eq!(after, digest);
+                    EventBatch { events: vec![], cursor: digest.clone() }
+                };
+                Box::pin(async move { Ok(batch) })
+            }
+        }).await;
+        client.send(Message::Text(json!({"query":{"read":"Note"},"contractFingerprint":"a".repeat(64)}).to_string().into())).await.unwrap();
+        assert_eq!(protocol_json(&mut client).await, frame);
+        protocol_close(&mut client, server).await;
+    }
+
+    #[tokio::test]
+    async fn configured_websocket_large_valid_frame_still_obeys_slow_peer_and_inbound_limits() {
+        let (entered, ready) = tokio::sync::oneshot::channel();
+        let (mut client, server) = configured_ws(RealTimeOptions { max_lifetime: Duration::from_millis(500), ..Default::default() }, {
+            let payload = json!("y".repeat(aip_execution::events::MAX_PAYLOAD_BYTES - 2));
+            let mut entered = Some(entered);
+            move |_: &Subscription, _: &str, _: &str| -> PollFuture {
+                let entered = entered.take().expect("one blocked poll");
+                let batch = EventBatch { events: vec![RealtimeEvent { cursor: "1".into(), payload: payload.clone() }], cursor: "1".into() };
+                Box::pin(async move { let _ = entered.send(()); Ok(batch) })
+            }
+        }).await;
+        client.send(Message::Text(json!({"stream":"notifications","after":"0","contractFingerprint":"a".repeat(64)}).to_string().into())).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), ready).await.unwrap().unwrap();
+        // The peer does not read its 4 KiB pipe. The legitimate frame fits
+        // the bounded write buffer, but cannot bypass the lifetime deadline.
+        let result = tokio::time::timeout(Duration::from_secs(2), server).await.unwrap().unwrap();
+        assert!(matches!(result, Err(WsError::Io(ref error)) if error.kind() == io::ErrorKind::TimedOut), "{result:?}");
+        drop(client);
+
+        let (mut client, server) = configured_ws(RealTimeOptions { max_lifetime: Duration::from_secs(3), ..Default::default() },
+            |_: &Subscription, _: &str, _: &str| -> PollFuture { panic!("oversized inbound message started a query") }).await;
+        let oversized = "x".repeat(MAX_SUBSCRIPTION_BYTES + 1);
+        // A peer may be reset while writing the remainder after its invalid
+        // frame length has already been rejected by the server.
+        let _ = tokio::time::timeout(Duration::from_secs(2), client.send(Message::Text(oversized.into()))).await;
+        let result = tokio::time::timeout(Duration::from_secs(2), server).await.unwrap().unwrap();
+        assert!(matches!(result, Err(WsError::Capacity(_))), "{result:?}");
+    }
+
 }
