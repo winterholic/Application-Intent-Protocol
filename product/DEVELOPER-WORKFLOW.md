@@ -47,7 +47,7 @@ node product/tools/author-kit.mjs app.aip --out ./repair-kit \
 
 - `repair-guide.json` (`aip-author-kit-repair-guide/1`)의 `records`는 실제 stage/refusal, 정의 하위 오류 및 check advisory의 코드와 있는 경우 줄·열을 보존한다. `entries`는 중복 코드를 한 번만 `aip explain-code CODE --json`에서 찾아 정확히 같은 코드의 정적 설명/수정 지침만 취한다. 오래된 별칭, 미등록/조회 실패, 제한에 걸린 코드는 추측하지 않는다.
 - 원본 오류의 메시지·help·scope·reason, 입력값, stderr 또는 provider 응답을 새 가이드에 복사하지 않는다. `registryGuidanceOnly:true`는 레지스트리의 분류(예: retry)가 실제 요청 재시도 승인이나 권한 확인을 뜻하지 않음을 명시한다. 수정을 자동 적용하지 않는다.
-- 최대 256개 기록/32개 고유 코드 조회, 개별 조회 5초 및 전체 조회 계획 30초 제한(진행 중인 마지막 호출은 개별 제한까지). `truncated:true` 또는 `complete:false`면 가이드에 수록되지 않은 항목을 기존 직접 CLI에서 확인한다. 가이드의 complete는 로컬 정의/요청 성공과 독립이며 `index.ok`와 종료 코드는 기존 실제 검사 결과를 유지한다. 원본 변경 시 kit는 incomplete다.
+- 최대 256개 기록/32개 고유 코드 조회, 개별 조회 5초 및 전체 조회 계획 30초 제한(진행 중인 마지막 호출은 개별 제한까지). `truncated:true`(제한), `malformed:true`(예상 진단 배열·항목 형식 오류) 또는 `complete:false`면 가이드에 수록되지 않은 항목을 기존 직접 CLI에서 확인한다. 가이드의 complete는 로컬 정의/요청 성공과 독립이며 `index.ok`와 종료 코드는 기존 실제 검사 결과를 유지한다. 원본 변경 시 kit는 incomplete다.
 - 이 flag가 없는 기존 정상 kit의 파일 및 index 형식은 그대로다. 설치 artifact에 포함된 동일 author-kit에서도 선택 가능하다. 지정한 CLI 자체가 신뢰할 수 있는 제품 binary인지 확인하는 기존 호출자 책임은 유지하며 별도 registry나 새 public 문법은 없다.
 
 [Calibration 실제 다섯 요청 예제 및 생성 helper 사용법](examples/author-kit/README.md)을 참고한다. `node --test product/tests/author-kit.test.mjs`는 빌드된 CLI로 decimal/safe 결과를 각각 직접 CLI 호출과 비교한다. 기존 서브커맨드·생성 및 native 검수를 대체하지 않는다.

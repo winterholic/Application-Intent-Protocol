@@ -142,22 +142,29 @@ function compiler(binary, args, stage, input, noteRefusal) {
 // existing static registry, not generated repair text or retry authorization.
 function repairProjection(binary, checkSource) {
   const records=[];
-  let truncated=false;
+  let truncated=false, malformed=false;
   const position=value=>Number.isSafeInteger(value) && value>0 && value<=0x7fffffff;
   const record=(stage,kind,key,item)=>{
-    if (!code(key)) return;
+    if (!code(key)) { malformed=true; return; }
     if (records.length>=MAX_REPAIR_RECORDS) { truncated=true; return; }
     const row={stage,kind,code:key};
+    if (kind==="definition-error" && typeof item?.located!=="boolean") malformed=true;
+    const hasPosition=item?.line!==undefined || item?.column!==undefined;
     if (item?.located!==false && position(item?.line) && position(item?.column)) {
       row.line=item.line; row.column=item.column;
+    } else if (item?.located===true || (kind==="advisory" && hasPosition)) {
+      malformed=true;
     }
     records.push(row);
   };
   const capture=(stage,kind,items)=>{
-    if (!Array.isArray(items)) return;
+    if (!Array.isArray(items) || (kind==="definition-error" && items.length===0)) {
+      malformed=true; return;
+    }
     for (const item of items) {
       if (records.length>=MAX_REPAIR_RECORDS) { truncated=true; break; }
       if (object(item)) record(stage,kind,item.code,item);
+      else malformed=true;
     }
   };
   const refusal=(stage,key,body)=>{
@@ -169,7 +176,7 @@ function repairProjection(binary, checkSource) {
     // The CLI accepts some old aliases. Do not silently reinterpret the
     // observed code or borrow another area's advice.
     const result=spawnSync(binary,["explain-code",key,"--json"],{
-      env,cwd:process.cwd(),timeout:5_000,maxBuffer:64*1024,
+      env,cwd:process.cwd(),timeout:5_000,killSignal:"SIGKILL",maxBuffer:64*1024,
     });
     if (result.error || result.signal || result.status!==0 || result.stderr.length) return {code:key,status:"unavailable"};
     let entry;
@@ -195,16 +202,16 @@ function repairProjection(binary, checkSource) {
     const keys=[...new Set(records.map(row=>row.code))].sort();
     if (keys.length>MAX_REPAIR_CODES) truncated=true;
     const entries=[];
-    const deadline=Date.now()+30_000;
+    const deadline=performance.now()+30_000;
     for (const key of keys) {
-      if (entries.length>=MAX_REPAIR_CODES || Date.now()>=deadline) { truncated=true; break; }
+      if (entries.length>=MAX_REPAIR_CODES || performance.now()>=deadline) { truncated=true; break; }
       checkSource("repair-guide");
       entries.push(registryEntry(key));
       checkSource("repair-guide");
     }
     return {
-      version:REPAIR_VERSION,scope:"local-definition",complete:!truncated && entries.every(entry=>entry.status==="registered"),
-      truncated,executed:false,authorizationChecked:false,deploymentChecked:false,adapterChecked:false,
+      version:REPAIR_VERSION,scope:"local-definition",complete:!truncated && !malformed && entries.every(entry=>entry.status==="registered"),
+      truncated,malformed,executed:false,authorizationChecked:false,deploymentChecked:false,adapterChecked:false,
       registryGuidanceOnly:true,records,entries,
     };
   };

@@ -165,7 +165,7 @@ function verifyRegistryGuide(guide){
       assert.deepEqual(item,{code:item.code,status:"registered",guidance});
     }else assert.deepEqual(item,{code:item.code,status:"unavailable"});
   }
-  assert.equal(guide.complete,guide.entries.every(entry=>entry.status==="registered"));
+  assert.equal(guide.complete,!guide.truncated && !guide.malformed && guide.entries.every(entry=>entry.status==="registered"));
 }
 for(const wire of ["decimal","safe"]){
   test("explicit repair guide preserves exact individual failures and static registry guidance ("+wire+")",()=>{
@@ -189,6 +189,7 @@ for(const wire of ["decimal","safe"]){
       assert.equal(guide.version,"aip-author-kit-repair-guide/1");
       assert.equal(guide.scope,"local-definition");
       assert.equal(guide.truncated,false);
+      assert.equal(guide.malformed,false);
       assert.equal(guide.registryGuidanceOnly,true);
       for(const key of ["executed","authorizationChecked","deploymentChecked","adapterChecked"])assert.equal(guide[key],false);
       assert.deepEqual(guide.records,[{stage:"check",kind:"refusal",code:refusal.code},
@@ -285,6 +286,68 @@ test("successful author kit keeps ordinary success separate from optional regist
     assert.deepEqual(guide.records,direct.advisories.map(item=>expectedRepairRecord("check","advisory",item)));
     verifyRegistryGuide(guide);
     assert.equal(index.repairGuide.complete,guide.complete);
+    verifyArtifacts(out,index);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("repair guide marks malformed expected compiler channels incomplete without dropping valid codes",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"aip-repair-malformed-"));
+  try{
+    const marker="PRIVATE-MALFORMED-DIAGNOSTIC";
+    const valid={code:"DEF.GOOD",located:true,line:3,column:4,message:marker};
+    const invalidPosition={code:"DEF.POSITION",located:true,line:-7,column:4,message:marker};
+    for(const [n,diagnostics] of [undefined,{},[],[null,{code:marker.toLowerCase(),message:marker},valid,invalidPosition]].entries()){
+      const fixture=join(dir,"fixture-"+n),out=join(dir,"kit-"+n);
+      const refusal={ok:false,code:"DEF.INVALID_DEFINITION",diagnostics,message:marker};
+      writeFileSync(fixture,`#!/usr/bin/env node
+if(process.argv[2]==="service"){
+  console.error(JSON.stringify(${JSON.stringify(refusal)}));process.exitCode=1;
+}else{
+  console.log(JSON.stringify({code:process.argv[3],area:"def",explain:"static",fix:"static"}));
+}
+`,{mode:0o700});
+      const result=run(process.execPath,[tool,app,"--out",out,"--repair-guide","--aip",fixture]);
+      assert.equal(result.status,1);
+      const index=indexAt(out), guide=JSON.parse(readFileSync(join(out,"repair-guide.json")));
+      assert.equal(index.ok,false);
+      assert.equal(guide.complete,false);
+      assert.equal(guide.truncated,false);
+      assert.equal(guide.malformed,true);
+      assert.ok(guide.entries.every(entry=>entry.status==="registered"));
+      assert.equal(JSON.stringify(guide).includes(marker),false);
+      assert.deepEqual(guide.records,n===3?[
+        {stage:"check",kind:"refusal",code:"DEF.INVALID_DEFINITION"},
+        {stage:"check",kind:"definition-error",code:"DEF.GOOD",line:3,column:4},
+        {stage:"check",kind:"definition-error",code:"DEF.POSITION"},
+      ]:[{stage:"check",kind:"refusal",code:"DEF.INVALID_DEFINITION"}]);
+      verifyArtifacts(out,index);
+    }
+    // A successful check always supplies an advisories array. This wrapper
+    // alters only that one response while forwarding every other command to
+    // the actual compiler, to check guide completeness independently of kit success.
+    const fixture=join(dir,"malformed-advisory-cli"),out=join(dir,"advisory-kit");
+    writeFileSync(fixture,`#!/usr/bin/env node
+const {spawnSync}=require("node:child_process");
+const {readFileSync}=require("node:fs");
+const args=process.argv.slice(2);
+const out=spawnSync(${JSON.stringify(binary)},args,{input:readFileSync(0),maxBuffer:16*1024*1024});
+if(out.status===0 && args[0]==="service" && args[1]==="check"){
+  const report=JSON.parse(out.stdout); report.advisories=[null,{code:"not-a-code",message:${JSON.stringify(marker)}}];
+  process.stdout.write(JSON.stringify(report)+"\\n");
+}else process.stdout.write(out.stdout);
+process.stderr.write(out.stderr);
+process.exitCode=out.status??1;
+`,{mode:0o700});
+    const result=run(process.execPath,[tool,app,"--out",out,"--repair-guide","--aip",fixture]);
+    const index=JSON.parse(good(result)), guide=JSON.parse(readFileSync(join(out,"repair-guide.json")));
+    assert.equal(index.ok,true);
+    assert.deepEqual(index.errors,[]);
+    assert.equal(guide.complete,false);
+    assert.equal(guide.malformed,true);
+    assert.equal(guide.truncated,false);
+    assert.deepEqual(guide.records,[]);
+    assert.deepEqual(guide.entries,[]);
+    assert.equal(JSON.stringify(guide).includes(marker),false);
     verifyArtifacts(out,index);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
