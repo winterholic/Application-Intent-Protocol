@@ -51,6 +51,9 @@ portable_node_tests=(
   spikes/spike-v6-transport/client/unsettled-codes.test.ts
   product/tests/sdk-parity-matrix.test.mjs
   product/tests/sdk-parity-wire.test.mjs
+  product/tests/sdk-accounts.test.ts
+  product/tests/sdk-accounts-parity.test.mjs
+  product/tests/sdk-accounts-types.test.mjs
   spikes/spike-v6-transport/client/jobs.test.ts
   spikes/spike-v6-transport/client/privacy.test.ts
   spikes/spike-v6-transport/client/rag.test.ts
@@ -75,6 +78,7 @@ portable_python_sdk_tests=(
   product.tests.python_sdk_declarations_test
   product.tests.python_sdk_tenant_test
   product.tests.python_sdk_on_behalf_of_test
+  product.tests.python_sdk_accounts_test
 )
 verify_portable_python() {
   local status=0 rc first_stage='' first_command=''

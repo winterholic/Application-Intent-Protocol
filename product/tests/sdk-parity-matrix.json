@@ -3,6 +3,13 @@
   "rows": [
     { "id": "identity", "area": "identity", "ts": ["export:SDK_IDENTITY", "export:SDK_VERSION", "export:SDK_PROTOCOL"], "python": ["export:SDK_IDENTITY", "export:__version__", "export:PROTOCOL"], "status": "wire-parity", "scenarios": ["session"], "note": "x-aip-sdk carries the same version on every request of every scenario" },
     { "id": "connect", "area": "session", "ts": ["export:connect"], "python": ["export:connect", "export:Client"], "status": "wire-parity", "scenarios": ["session", "read"] },
+    { "id": "accounts", "area": "session", "ts": ["export:createAccounts", "export:memoryCookieStore", "export:AccountError"], "python": ["export:create_accounts", "export:Accounts", "export:AccountError", "export:MemoryCookieStore", "export:RefreshCookie", "export:RefreshCookieStore"], "status": "tested", "proof": [
+      { "file": "product/tests/sdk-accounts-parity.test.mjs", "contains": "send the same requests and surface the same results" },
+      { "file": "product/tests/sdk-accounts.test.ts", "contains": "concurrent expired calls share exactly one reissue" },
+      { "file": "product/tests/python_sdk_accounts_test.py", "contains": "test_concurrent_refusals_share_one_reissue_and_every_write_runs_once" },
+      { "file": "product/tests/sdk-accounts.test.ts", "contains": "API key mode: bearer is the key" },
+      { "file": "product/tests/python_sdk_accounts_test.py", "contains": "test_api_key_mode_sends_the_key_never_reissues_and_refuses_mixing" } ],
+      "note": "First-party accounts (signUp/logIn/reissue/logOut/resume, email code, password reset and change, API key mode) over the /auth routes. One scenario runs in both SDKs against the same wire double and must send identical requests (route, bearer and cookie presence, body) and return identical results and typed errors. TypeScript names are camelCase methods of the object createAccounts returns; Python uses snake_case methods (sign_up, log_in, log_out, reissue, resume, check_email, send_email_verification, verify_email, request_password_reset, confirm_password_reset, change_password, connect); results keep the TypeScript key names. The connected client is the unchanged typed client wrapped by the account client; its own surface is listed in the rows above." },
     { "id": "session", "area": "session", "ts": ["client.session"], "python": ["client.session"], "status": "wire-parity", "scenarios": ["session", "base-url-trailing"] },
     { "id": "replace-session", "area": "session", "ts": ["client.replaceSession"], "python": ["client.replace_session"], "status": "tested", "proof": [
       { "file": "spikes/spike-v6-transport/client/session.test.ts", "contains": "replaceSession" },
